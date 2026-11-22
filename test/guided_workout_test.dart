@@ -1,0 +1,229 @@
+import 'dart:io';
+import 'dart:typed_data' show Endian;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:liuya_training/catalog.dart';
+import 'package:liuya_training/guide_art.dart';
+import 'package:liuya_training/guided_controller.dart';
+import 'package:liuya_training/guided_page.dart';
+import 'package:liuya_training/movement_guide.dart';
+import 'package:liuya_training/theme.dart';
+import 'package:liuya_training/training_log.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+const _voiceChannel = MethodChannel('liuya/guide');
+
+void main() {
+  setUpAll(sqfliteFfiInit);
+
+  test('every progression stage has a pose and playable Mandarin resource', () {
+    final steps =
+        ExerciseCatalog.all.where((exercise) => exercise.step != null);
+    var poses = 0;
+    for (final exercise in steps) {
+      final guide = guideFor(exercise)!;
+      expect(guide.poses.length, GuidePoseView.poseCountFor(exercise),
+          reason: exercise.id);
+      poses += guide.poses.length;
+      final static = exercise.measure == Measure.seconds;
+      expect(
+          guide.phases.every(
+              (phase) => phase.pose >= 0 && phase.pose < guide.poses.length),
+          isTrue);
+      expect(
+          guide.phases.every(
+              (phase) => static ? phase.seconds == 0 : phase.seconds > 0),
+          isTrue);
+      if (!static) expect(guide.phases.last.pose, 0, reason: exercise.id);
+    }
+    expect(poses, 131);
+    expect(guideFor(ExerciseCatalog.find('dip')!), isNull);
+
+    for (final voice in GuideVoice.values) {
+      final bytes = File(
+              'android/app/src/main/res/raw/guide_${voice.name.toLowerCase()}.wav')
+          .readAsBytesSync();
+      expect(String.fromCharCodes(bytes.take(4)), 'RIFF', reason: voice.name);
+      expect(String.fromCharCodes(bytes.skip(8).take(4)), 'WAVE',
+          reason: voice.name);
+      expect(bytes.length, greaterThan(5000), reason: voice.name);
+      final pcm = ByteData.sublistView(bytes);
+      expect(pcm.getUint16(22, Endian.little), 1, reason: voice.name);
+      final hasSound = Iterable<int>.generate((bytes.length - 44) ~/ 2).any(
+          (sample) => pcm.getInt16(44 + sample * 2, Endian.little).abs() > 500);
+      expect(hasSound, isTrue, reason: voice.name);
+    }
+  });
+
+  test('push-up cadence pauses without drift and counts only completed cycles',
+      () {
+    final workout = _WorkoutTest('push-05', target: 2, groups: 2, rest: 10);
+    workout.advance(4999);
+    expect(workout.run.moment, GuideMoment.prepare);
+    workout.advance(1);
+    expect(workout.run.phase?.voice, GuideVoice.lower);
+    workout.advance(650);
+    workout.run.pause();
+    final remaining = workout.run.remainingMs;
+    workout.advance(12000);
+    expect(workout.run.remainingMs, remaining);
+    expect(workout.run.completedInSide, 0);
+    workout.run.resume();
+    workout.advance(1350);
+    expect(workout.run.phase?.voice, GuideVoice.steady);
+    workout.advance(1000);
+    expect(workout.run.phase?.voice, GuideVoice.press);
+    workout.advance(1999);
+    expect(workout.run.completedInSide, 0);
+    workout.advance(1);
+    expect(workout.run.completedInSide, 1);
+    workout.run.endSet();
+    expect(workout.run.proposedValues.total, 1);
+    workout.run.confirmSet(saved: true);
+    expect(workout.run.confirmed, 1);
+    workout.advance(5000);
+    expect(workout.run.moment, GuideMoment.rest);
+    expect(workout.run.remainingMs, 5000);
+    workout.run.skipRest();
+    expect(workout.run.group, 2);
+    expect(workout.run.proposedValues.total, 0);
+    expect(workout.run.moment, GuideMoment.prepare);
+  });
+
+  test('holds start on confirmation and preserve time before early exit', () {
+    final test = _WorkoutTest('handstand-02', target: 15, speed: 1.2);
+    test.advance(60000);
+    expect(test.run.moment, GuideMoment.position);
+    expect(test.run.proposedValues.total, 0);
+    test.run.startHold();
+    expect(test.run.remainingMs, 15000);
+    test.advance(4800);
+    test.run.endSet();
+    expect(test.run.moment, GuideMoment.exit);
+    expect(test.run.phase?.pose, 2);
+    test.run.finishExit();
+    expect(test.run.proposedValues.total, 4);
+    expect(test.run.moment, GuideMoment.confirm);
+  });
+
+  test('frog raise has a distinct extension stage and applies cadence speed',
+      () {
+    final test = _WorkoutTest('leg-08', target: 1, speed: .8);
+    test.advance(5000);
+    expect(test.run.phase?.pose, 1);
+    expect(test.run.remainingMs, 2500);
+    test.advance(2500);
+    expect(test.run.phase?.pose, 2);
+    expect(test.run.phase?.voice, GuideVoice.straighten);
+    test.advance(1250);
+    expect(test.run.phase?.breath, GuideBreath.inhale);
+    expect(test.run.phase?.pose, 0);
+    test.advance(2500);
+    expect(test.run.proposedValues.total, 1);
+  });
+
+  test('unilateral sessions wait for the side change and count both sides', () {
+    final test = _WorkoutTest('squat-07', target: 1);
+    test.advance(10000);
+    expect(test.run.moment, GuideMoment.swap);
+    expect(test.run.proposedValues.left, 1);
+    expect(test.run.proposedValues.right, isNull);
+    test.advance(60000);
+    expect(test.run.moment, GuideMoment.swap);
+    test.run.startOtherSide();
+    expect(test.run.rightSide, isTrue);
+    test.advance(10000);
+    expect(test.run.moment, GuideMoment.confirm);
+    expect(test.run.proposedValues.format(Measure.reps), '左 1 次 · 右 1 次');
+  });
+
+  testWidgets('editing the proposed amount saves the actual value after pause',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_voiceChannel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_voiceChannel, null));
+
+    final log = await tester.runAsync(() => TrainingLog.open(
+        factory: databaseFactoryFfiNoIsolate,
+        databasePath: inMemoryDatabasePath));
+    addTearDown(() => log!.close());
+    final exercise = ExerciseCatalog.find('push-05')!;
+    var now = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: trainingTheme,
+      home: GuidedWorkoutPage(
+        exercise: exercise,
+        guide: guideFor(exercise)!,
+        log: log!,
+        milliseconds: () => now,
+      ),
+    ));
+    await tester.tap(find.text('开始'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('准备就位'), findsOneWidget);
+    now = 5200;
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+        calls.any((call) =>
+            call.method == 'play' && call.arguments['cue'] == 'lower'),
+        isTrue);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    now += 100000;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.text('已暂停'), findsOneWidget);
+    expect(calls.any((call) => call.method == 'stop'), isTrue);
+    await tester.tap(find.text('继续'));
+    await tester.pump();
+    now += 4800;
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('提前结束本组'));
+    await tester.pump();
+    expect(find.text('实际完成'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '2');
+    await tester.tap(find.text('确认本组'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('组间休息'), findsOneWidget);
+    expect(log.latest!.sets.single.values.total, 2);
+    expect(log.history.single.exercises.single.session?.settings.target, 8);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+}
+
+class _WorkoutTest {
+  _WorkoutTest(
+    String exerciseId, {
+    required int target,
+    int groups = 1,
+    int rest = 0,
+    double speed = 1,
+  }) {
+    final exercise = ExerciseCatalog.find(exerciseId)!;
+    run = GuidedWorkout(
+      exercise: exercise,
+      guide: guideFor(exercise)!,
+      settings: GuideSettings(
+          groups: groups, target: target, restSeconds: rest, speed: speed),
+      milliseconds: () => time,
+    )..start();
+    addTearDown(run.dispose);
+  }
+
+  late final GuidedWorkout run;
+  int time = 0;
+
+  void advance(int milliseconds) {
+    time += milliseconds;
+    run.tick();
+  }
+}

@@ -1,0 +1,24 @@
+name: liuya_training
+description: 《囚徒健身》第一卷动作索引与训练记录
+publish_to: none
+version: 1.1.0+3
+
+environment:
+  sdk: ^3.5.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  path: ^1.9.0
+  sqflite: 2.4.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  sqflite_common_ffi: 2.3.4+4
+
+flutter:
+  uses-material-design: true

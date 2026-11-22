@@ -1,0 +1,332 @@
+import 'package:flutter/material.dart';
+
+import 'catalog.dart';
+import 'guide_art.dart';
+import 'guided_page.dart';
+import 'movement_guide.dart';
+import 'record_editor.dart';
+import 'theme.dart';
+import 'training_log.dart';
+
+void openExercise(BuildContext context, Exercise exercise, TrainingLog log) {
+  Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (context) => _ExercisePage(exercise: exercise, log: log),
+    ),
+  );
+}
+
+class _ExercisePage extends StatelessWidget {
+  const _ExercisePage({required this.exercise, required this.log});
+
+  final Exercise exercise;
+  final TrainingLog log;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final guide = guideFor(exercise);
+    return Scaffold(
+      appBar: AppBar(title: Text(exercise.family.title)),
+      body: ScreenWidth(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+          children: [
+            Text(
+              '${exercise.source} · ${exercise.kind}',
+              style: const TextStyle(color: muted),
+            ),
+            const SizedBox(height: 5),
+            Text(exercise.name, style: theme.textTheme.headlineLarge),
+            const SizedBox(height: 16),
+            if (guide != null) ...[
+              _GuidePreview(exercise: exercise, guide: guide),
+              const SizedBox(height: 19),
+            ],
+            SurfaceCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _DetailLine(
+                    icon: Icons.place_outlined,
+                    label: '器材',
+                    value: exercise.equipment,
+                  ),
+                  const SizedBox(height: 12),
+                  _DetailLine(
+                    icon: Icons.straighten_rounded,
+                    label: '记录',
+                    value: exercise.perSide
+                        ? '左右侧分别记${exercise.measure.label}数'
+                        : '每组按${exercise.measure.label}记录',
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text('动作要点', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 7),
+            Text(exercise.cue, style: theme.textTheme.bodyLarge),
+            const SizedBox(height: 22),
+            ListenableBuilder(
+              listenable: log,
+              builder: (context, _) => _ExerciseRecent(
+                exercise: exercise,
+                sets: log.latestSetsFor(exercise),
+              ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: Material(
+        color: card,
+        child: SafeArea(
+          top: false,
+          minimum: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 600),
+              child: Row(
+                children: [
+                  if (guide != null) ...[
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () =>
+                            showRecordEditor(context, exercise, log),
+                        style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, 52)),
+                        child: const Text('手动记录', textAlign: TextAlign.center),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: guide == null
+                          ? () => showRecordEditor(context, exercise, log)
+                          : () => openGuidedWorkout(context, exercise, log),
+                      icon: Icon(guide == null
+                          ? Icons.add_rounded
+                          : Icons.play_arrow_rounded),
+                      label: Text(guide == null ? '记录一组' : '开始跟练'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailLine extends StatelessWidget {
+  const _DetailLine({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, color: pine, size: 19),
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                text: '$label  ',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+                children: [
+                  TextSpan(
+                    text: value,
+                    style: const TextStyle(
+                      color: muted,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+}
+
+class _GuidePreview extends StatelessWidget {
+  const _GuidePreview({required this.exercise, required this.guide});
+
+  final Exercise exercise;
+  final MovementGuide guide;
+
+  @override
+  Widget build(BuildContext context) {
+    final type = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('动作分解', style: type.titleLarge),
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, box) {
+            final columns = box.maxWidth >= 275 ? 2 : 1;
+            final width = (box.maxWidth - (columns - 1) * 8) / columns;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (index, caption) in guide.poses.indexed)
+                  SizedBox(
+                    width: width,
+                    child: SurfaceCard(
+                      padding: EdgeInsets.zero,
+                      onTap: () => _zoom(context, index, caption),
+                      child: Column(
+                        children: [
+                          GuidePoseView(exercise: exercise, pose: index),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 8, 8, 9),
+                            child: Text(caption,
+                                style: type.bodyMedium,
+                                textAlign: TextAlign.center),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 13),
+        SurfaceCard(
+          padding: const EdgeInsets.fromLTRB(13, 12, 13, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                exercise.measure == Measure.seconds
+                    ? '保持与退出'
+                    : '标准节奏 · ${guide.cycleSeconds} 秒／次',
+                style: type.titleMedium,
+              ),
+              for (final phase in guide.phases)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                          child: Text(phase.title, style: type.bodyMedium)),
+                      Text(
+                        phase.seconds == 0
+                            ? phase.breath.label
+                            : '${phase.breath.label} · ${phase.seconds} 秒',
+                        style: type.bodyMedium?.copyWith(color: muted),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _zoom(BuildContext context, int index, String caption) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Flexible(
+                child: InteractiveViewer(
+                  maxScale: 4,
+                  child: GuidePoseView(exercise: exercise, pose: index),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(15, 5, 6, 5),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(caption)),
+                    IconButton(
+                      tooltip: '关闭图例',
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExerciseRecent extends StatelessWidget {
+  const _ExerciseRecent({required this.exercise, required this.sets});
+
+  final Exercise exercise;
+  final List<TrainingSet> sets;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('最近训练', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 9),
+          if (sets.isEmpty)
+            const Text('还没有记录', style: TextStyle(color: muted))
+          else
+            SurfaceCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    dayLabel(sets.first.day),
+                    style: const TextStyle(color: muted),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final set in sets)
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: mist,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                            child: Text(set.values.format(exercise.measure)),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      );
+}
