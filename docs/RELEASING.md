@@ -35,4 +35,11 @@ adb install -r build/app/outputs/flutter-apk/app-release.apk
 
 ## 发布记录
 
-将通过验收的 APK 按版本命名，例如 `liuya-training-1.2.apk`。在发布页填写版本、更新内容、Android 最低版本、APK 的 SHA-256 与实测结果，随后附上签名 APK。Git 保存源代码、文档和构建所需的资源，APK 通过发布页提供。[更新日志](../CHANGELOG.md) · [GitHub 发布页](https://github.com/Tan3Stone/excerciseapp/releases)
+将通过验收的 APK 命名为 `liuyi-training-<版本>.apk`，例如 `liuyi-training-1.2.1.apk`。在对应的源码提交上创建带注释的 Git 标签。标签使用 `v` 加发布版本，例如 `v1.2.1`。
+
+```sh
+git tag -a v1.2.1 -m "Liuyi Training 1.2.1"
+git push origin refs/tags/v1.2.1
+```
+
+在 GitHub 发布页选择对应标签，填写更新内容、Android 最低版本、APK 的 SHA-256 与实测结果，再附上签名 APK。[更新日志](../CHANGELOG.md) · [GitHub 版本标签](https://github.com/Tan3Stone/excerciseapp/tags) · [GitHub 发布页](https://github.com/Tan3Stone/excerciseapp/releases)
