@@ -22,6 +22,7 @@ void main() {
     final steps =
         ExerciseCatalog.all.where((exercise) => exercise.step != null);
     var poses = 0;
+    final shortestPhaseByVoice = <GuideVoice, int>{};
     for (final exercise in steps) {
       final guide = guideFor(exercise)!;
       expect(guide.poses.length, GuidePoseView.poseCountFor(exercise),
@@ -37,6 +38,12 @@ void main() {
               (phase) => static ? phase.seconds == 0 : phase.seconds > 0),
           isTrue);
       if (!static) expect(guide.phases.last.pose, 0, reason: exercise.id);
+      for (final phase in guide.phases.where((phase) => phase.seconds > 0)) {
+        final previous = shortestPhaseByVoice[phase.voice];
+        if (previous == null || phase.seconds < previous) {
+          shortestPhaseByVoice[phase.voice] = phase.seconds;
+        }
+      }
     }
     expect(poses, 131);
     expect(guideFor(ExerciseCatalog.find('dip')!), isNull);
@@ -50,10 +57,34 @@ void main() {
           reason: voice.name);
       expect(bytes.length, greaterThan(5000), reason: voice.name);
       final pcm = ByteData.sublistView(bytes);
+      expect(pcm.getUint16(20, Endian.little), 1, reason: voice.name);
       expect(pcm.getUint16(22, Endian.little), 1, reason: voice.name);
+      expect(pcm.getUint16(34, Endian.little), 16, reason: voice.name);
+      if (shortestPhaseByVoice[voice] case final seconds?) {
+        final sampleRate = pcm.getUint32(24, Endian.little);
+        final durationMs = (bytes.length - 44) * 1000 / (sampleRate * 2);
+        // Allow one UI tick for Android to start a preloaded cue.
+        expect(durationMs, lessThan(seconds * 1000 / 1.2 - 70),
+            reason: voice.name);
+      }
       final hasSound = Iterable<int>.generate((bytes.length - 44) ~/ 2).any(
           (sample) => pcm.getInt16(44 + sample * 2, Endian.little).abs() > 500);
       expect(hasSound, isTrue, reason: voice.name);
+    }
+  });
+
+  test('every variant has captioned art', () {
+    final variants =
+        ExerciseCatalog.all.where((exercise) => exercise.step == null);
+    expect(variants, hasLength(46));
+    for (final variant in variants) {
+      final captions = GuidePoseView.variantCaptionsFor(variant);
+      expect(captions, isNotEmpty, reason: variant.id);
+      expect(captions.every((caption) => caption.trim().isNotEmpty), isTrue,
+          reason: variant.id);
+      expect(GuidePoseView.poseCountFor(variant), captions.length,
+          reason: variant.id);
+      expect(guideFor(variant), isNull, reason: variant.id);
     }
   });
 
@@ -174,8 +205,7 @@ void main() {
     now = 5200;
     await tester.pump(const Duration(milliseconds: 100));
     expect(
-        calls.any((call) =>
-            call.method == 'play' && call.arguments['cue'] == 'lower'),
+        calls.any((call) => call.method == 'play' && call.arguments == 'lower'),
         isTrue);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     now += 100000;
@@ -185,6 +215,10 @@ void main() {
     expect(calls.any((call) => call.method == 'stop'), isTrue);
     await tester.tap(find.text('继续'));
     await tester.pump();
+    expect(
+        calls.where(
+            (call) => call.method == 'play' && call.arguments == 'lower'),
+        hasLength(1));
     now += 4800;
     await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.text('提前结束本组'));

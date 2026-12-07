@@ -26,6 +26,7 @@ class _ExercisePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final guide = guideFor(exercise);
+    final captions = guide?.poses ?? GuidePoseView.variantCaptionsFor(exercise);
     return Scaffold(
       appBar: AppBar(title: Text(exercise.family.title)),
       body: ScreenWidth(
@@ -39,8 +40,12 @@ class _ExercisePage extends StatelessWidget {
             const SizedBox(height: 5),
             Text(exercise.name, style: theme.textTheme.headlineLarge),
             const SizedBox(height: 16),
+            if (captions.isNotEmpty) ...[
+              _PosePreview(exercise: exercise, captions: captions),
+              const SizedBox(height: 19),
+            ],
             if (guide != null) ...[
-              _GuidePreview(exercise: exercise, guide: guide),
+              _GuideRhythm(exercise: exercise, guide: guide),
               const SizedBox(height: 19),
             ],
             SurfaceCard(
@@ -163,11 +168,20 @@ class _DetailLine extends StatelessWidget {
       );
 }
 
-class _GuidePreview extends StatelessWidget {
-  const _GuidePreview({required this.exercise, required this.guide});
+class _PosePreview extends StatelessWidget {
+  const _PosePreview({required this.exercise, required this.captions});
 
   final Exercise exercise;
-  final MovementGuide guide;
+  final List<String> captions;
+
+  GuidePoseView _pose(int index) => GuidePoseView(
+        exercise: exercise,
+        pose: index,
+        fromPose:
+            exercise.step == null && exercise.id != 'bar-pull' && index > 0
+                ? index - 1
+                : null,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -179,13 +193,13 @@ class _GuidePreview extends StatelessWidget {
         const SizedBox(height: 8),
         LayoutBuilder(
           builder: (context, box) {
-            final columns = box.maxWidth >= 275 ? 2 : 1;
+            final columns = box.maxWidth >= 275 && captions.length > 1 ? 2 : 1;
             final width = (box.maxWidth - (columns - 1) * 8) / columns;
             return Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final (index, caption) in guide.poses.indexed)
+                for (final (index, caption) in captions.indexed)
                   SizedBox(
                     width: width,
                     child: SurfaceCard(
@@ -193,7 +207,7 @@ class _GuidePreview extends StatelessWidget {
                       onTap: () => _zoom(context, index, caption),
                       child: Column(
                         children: [
-                          GuidePoseView(exercise: exercise, pose: index),
+                          _pose(index),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(8, 8, 8, 9),
                             child: Text(caption,
@@ -207,38 +221,6 @@ class _GuidePreview extends StatelessWidget {
               ],
             );
           },
-        ),
-        const SizedBox(height: 13),
-        SurfaceCard(
-          padding: const EdgeInsets.fromLTRB(13, 12, 13, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                exercise.measure == Measure.seconds
-                    ? '保持与退出'
-                    : '标准节奏 · ${guide.cycleSeconds} 秒／次',
-                style: type.titleMedium,
-              ),
-              for (final phase in guide.phases)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6, bottom: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                          child: Text(phase.title, style: type.bodyMedium)),
-                      Text(
-                        phase.seconds == 0
-                            ? phase.breath.label
-                            : '${phase.breath.label} · ${phase.seconds} 秒',
-                        style: type.bodyMedium?.copyWith(color: muted),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
         ),
       ],
     );
@@ -259,7 +241,7 @@ class _GuidePreview extends StatelessWidget {
               Flexible(
                 child: InteractiveViewer(
                   maxScale: 4,
-                  child: GuidePoseView(exercise: exercise, pose: index),
+                  child: _pose(index),
                 ),
               ),
               Padding(
@@ -278,6 +260,48 @@ class _GuidePreview extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _GuideRhythm extends StatelessWidget {
+  const _GuideRhythm({required this.exercise, required this.guide});
+
+  final Exercise exercise;
+  final MovementGuide guide;
+
+  @override
+  Widget build(BuildContext context) {
+    final type = Theme.of(context).textTheme;
+    return SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(13, 12, 13, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            exercise.measure == Measure.seconds
+                ? '保持与退出'
+                : '标准节奏 · ${guide.cycleSeconds} 秒／次',
+            style: type.titleMedium,
+          ),
+          for (final phase in guide.phases)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: Text(phase.title, style: type.bodyMedium)),
+                  Text(
+                    phase.seconds == 0
+                        ? phase.breath.label
+                        : '${phase.breath.label} · ${phase.seconds} 秒',
+                    style: type.bodyMedium?.copyWith(color: muted),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

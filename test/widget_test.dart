@@ -112,4 +112,41 @@ void main() {
     expect(values.right, 6);
     expect(find.text('保存'), findsNothing);
   });
+
+  testWidgets('opens a variant illustration and records the exercise',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.reset);
+    final log = await tester.runAsync(
+      () => TrainingLog.open(
+        factory: databaseFactoryFfiNoIsolate,
+        databasePath: inMemoryDatabasePath,
+      ),
+    );
+    await tester.pumpWidget(TrainingApp(openLog: () async => log!));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '屈臂');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('屈臂撑'));
+    await tester.pumpAndSettle();
+    expect(find.byType(GuidePoseView), findsNWidgets(2));
+    expect(find.text('开始跟练'), findsNothing);
+
+    await tester.tap(find.text('屈肘下降'));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭图例'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('记录一组'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '5');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    final saved = log!.latest!.sets.single;
+    expect(saved.exerciseId, 'dip');
+    expect(saved.values.total, 5);
+  });
 }

@@ -29,7 +29,7 @@ class GuidedWorkout extends ChangeNotifier {
   final Exercise exercise;
   final MovementGuide guide;
   final GuideSettings settings;
-  final void Function(GuideVoice voice, double speed)? onCue;
+  final void Function(GuideVoice voice)? onCue;
   final VoidCallback? onSilence;
   final int Function()? _milliseconds;
   final Stopwatch _clock = Stopwatch()..start();
@@ -127,7 +127,8 @@ class GuidedWorkout extends ChangeNotifier {
     if (_pausedRemaining case final remaining?) {
       _deadline = _now + remaining;
       _pausedRemaining = null;
-      _publish();
+      // Resume the interval without replaying a cue into its remaining time.
+      notifyListeners();
     }
   }
 
@@ -281,6 +282,6 @@ class GuidedWorkout extends ChangeNotifier {
           GuideMoment.done => GuideVoice.done,
           _ => GuideVoice.ready,
         };
-    onCue?.call(voice, _moment == GuideMoment.motion ? settings.speed : 1);
+    onCue?.call(voice);
   }
 }

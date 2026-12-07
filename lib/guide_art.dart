@@ -6,6 +6,7 @@ import 'catalog.dart';
 import 'theme.dart';
 
 part 'guide_poses.dart';
+part 'variant_poses.dart';
 
 class GuidePoseView extends StatelessWidget {
   const GuidePoseView({
@@ -21,12 +22,22 @@ class GuidePoseView extends StatelessWidget {
   final int? fromPose;
   final bool rightSide;
 
-  static int poseCountFor(Exercise exercise) => _scenes(exercise).length;
+  static List<String> variantCaptionsFor(Exercise exercise) => [
+        for (final (caption, _)
+            in _variantArt[exercise.id] ?? const <_VariantFrame>[])
+          caption,
+      ];
+
+  static int poseCountFor(Exercise exercise) => exercise.step == null
+      ? _variantArt[exercise.id]?.length ?? 0
+      : _scenes(exercise).length;
 
   @override
   Widget build(BuildContext context) {
-    final frames = _scenes(exercise);
     final from = fromPose;
+    final frames = exercise.step == null
+        ? _variantArt[exercise.id]!.map((frame) => frame.$2).toList()
+        : _scenes(exercise);
     return AspectRatio(
       aspectRatio: 1.48,
       child: RepaintBoundary(
@@ -50,7 +61,22 @@ class _Limb {
   final Offset? tip;
 }
 
-enum _Equipment { mat, wall, platform, rail, bar, ball, towel }
+enum _Equipment {
+  mat,
+  wall,
+  platform,
+  rail,
+  bar,
+  ball,
+  towel,
+  bench,
+  declineBench,
+  parallelBars,
+  stairs,
+  car,
+  beam,
+  floor,
+}
 
 class _Prop {
   const _Prop(this.type, this.area);
@@ -74,6 +100,7 @@ class _Pose {
     this.props = const [],
     this.facing = 1,
     this.front = false,
+    this.partner,
   });
 
   final Offset shoulder;
@@ -89,6 +116,7 @@ class _Pose {
   final List<_Prop> props;
   final int facing;
   final bool front;
+  final _Pose? partner;
 
   Offset get focus => attention ?? shoulder;
 }
@@ -139,7 +167,8 @@ class _PosePainter extends CustomPainter {
           ..strokeWidth = 1.5,
       );
     }
-    _drawPerson(canvas);
+    if (pose.partner case final partner?) _drawPerson(canvas, partner);
+    _drawPerson(canvas, pose);
     if (from case final origin?) _drawArrow(canvas, origin, pose.focus);
     canvas.restore();
   }
@@ -204,10 +233,93 @@ class _PosePainter extends CustomPainter {
         canvas.drawRRect(
             RRect.fromRectAndRadius(a, const Radius.circular(3)), dark);
         _line(canvas, a.topCenter, a.bottomCenter, soft.color, 1.6);
+      case _Equipment.bench:
+      case _Equipment.declineBench:
+        final left = prop.type == _Equipment.bench ? a.topLeft : a.bottomLeft;
+        final right = a.topRight;
+        final inset = Offset.lerp(left, right, .12)!;
+        _line(canvas, inset, Offset(inset.dx, 218), dark.color, 5);
+        _line(canvas, right - const Offset(12, 0), Offset(right.dx - 12, 218),
+            dark.color, 5);
+        _line(canvas, left, right, _outline, 7);
+      case _Equipment.parallelBars:
+        for (final offset in [const Offset(-11, -10), Offset.zero]) {
+          final left = a.topLeft + offset;
+          final right = a.topRight + offset;
+          for (final post in [left, right]) {
+            _line(canvas, post, Offset(post.dx, 219), dark.color, 5);
+          }
+          _line(canvas, left, right, _outline, 6);
+        }
+      case _Equipment.stairs:
+        const steps = 5;
+        final path = Path()..moveTo(a.left, a.bottom);
+        for (var i = 0; i < steps; i++) {
+          final x = a.left + a.width * i / steps;
+          final y = a.bottom - a.height * (i + 1) / steps;
+          path
+            ..lineTo(x, y)
+            ..lineTo(x + a.width / steps, y);
+        }
+        path
+          ..lineTo(a.right, a.bottom)
+          ..close();
+        canvas.drawPath(path, soft);
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = dark.color
+            ..strokeWidth = 1.6
+            ..strokeJoin = StrokeJoin.round
+            ..style = PaintingStyle.stroke,
+        );
+      case _Equipment.car:
+        final body = Path()
+          ..moveTo(a.left, a.center.dy)
+          ..lineTo(a.left + a.width * .19, a.center.dy - 5)
+          ..lineTo(a.left + a.width * .45, a.top)
+          ..lineTo(a.right - 2, a.top)
+          ..lineTo(a.right, a.bottom - 12)
+          ..lineTo(a.left, a.bottom - 12)
+          ..close();
+        canvas.drawPath(body, soft);
+        canvas.drawPath(
+          body,
+          Paint()
+            ..color = dark.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2,
+        );
+        final window = Path()
+          ..moveTo(a.left + a.width * .32, a.center.dy - 5)
+          ..lineTo(a.left + a.width * .49, a.top + 6)
+          ..lineTo(a.right - 8, a.top + 6)
+          ..lineTo(a.right - 8, a.center.dy - 5)
+          ..close();
+        canvas.drawPath(window, dark);
+        final wheel = Offset(a.left + a.width * .33, a.bottom - 13);
+        canvas.drawCircle(wheel, 13, Paint()..color = _outline);
+        canvas.drawCircle(wheel, 5, soft);
+      case _Equipment.beam:
+        canvas.drawRRect(
+            RRect.fromRectAndRadius(a, const Radius.circular(3)), soft);
+        _line(canvas, a.bottomLeft, a.bottomRight, _outline, 4);
+      case _Equipment.floor:
+        final inset = Offset(a.width * .13, 0);
+        final farLeft = a.topLeft + inset;
+        final farRight = a.topRight - inset;
+        final floor = Path()
+          ..moveTo(farLeft.dx, farLeft.dy)
+          ..lineTo(farRight.dx, farRight.dy)
+          ..lineTo(a.right, a.bottom)
+          ..lineTo(a.left, a.bottom)
+          ..close();
+        canvas.drawPath(floor, Paint()..color = const Color(0xFFE9EBDD));
+        _line(canvas, farLeft, farRight, dark.color, 1);
     }
   }
 
-  void _drawPerson(Canvas canvas) {
+  void _drawPerson(Canvas canvas, _Pose pose) {
     final shoulders = pose.front ? const Offset(18, 0) : const Offset(5, 4);
     final hips = pose.front ? const Offset(10, 0) : const Offset(4, 3);
     final nearShoulder = pose.shoulder + shoulders;
@@ -224,32 +336,29 @@ class _PosePainter extends CustomPainter {
     final up = _unit(pose.shoulder - pose.hip);
     final across = Offset(-up.dy, up.dx);
     final upper = pose.shoulder + up * 5;
-    final waist = pose.hip - up * 10;
+    final hem = pose.hip - up * 10;
     final breadth = pose.front ? 22.0 : 15.5;
     final lowerBreadth = pose.front ? 15.0 : 13.5;
-    final upperCurve = pose.shoulder + Offset(0, -pose.arch);
-    final silhouette = Path()
-      ..moveTo((upper - across * breadth).dx, (upper - across * breadth).dy)
-      ..quadraticBezierTo(
-        (upperCurve - across * (breadth + 4)).dx,
-        (upperCurve - across * (breadth + 4)).dy,
-        (waist - across * lowerBreadth).dx,
-        (waist - across * lowerBreadth).dy,
-      )
-      ..lineTo((waist + across * lowerBreadth).dx,
-          (waist + across * lowerBreadth).dy)
-      ..quadraticBezierTo(
-        (upperCurve + across * (breadth + 3)).dx,
-        (upperCurve + across * (breadth + 3)).dy,
-        (upper + across * breadth).dx,
-        (upper + across * breadth).dy,
-      )
-      ..close();
-    canvas.drawPath(silhouette, Paint()..color = _kit);
-    _line(canvas, waist - across * 11, waist + across * 11, _outline, 3);
+    final waist =
+        Offset.lerp(pose.shoulder, pose.hip, .72)! + Offset(0, -pose.arch);
+    final waistBreadth = lowerBreadth - 3;
+    final shoulderEdge = across * breadth;
+    final waistEdge = across * waistBreadth;
+    final hemEdge = across * lowerBreadth;
+    final seam = across * (breadth - 4);
+    final collar = upper - seam;
+    final silhouette = Path()..moveTo(collar.dx, collar.dy);
+    _curve(silhouette, upper - shoulderEdge, pose.shoulder - shoulderEdge);
+    _curve(silhouette, waist - waistEdge, hem - hemEdge);
+    silhouette.lineTo((hem + hemEdge).dx, (hem + hemEdge).dy);
+    _curve(silhouette, waist + waistEdge, pose.shoulder + shoulderEdge);
+    _curve(silhouette, upper + shoulderEdge, upper + seam);
+    _curve(silhouette, upper + up * 2, collar);
+    canvas.drawPath(silhouette..close(), Paint()..color = _kit);
+    _line(canvas, hem - across * 11, hem + across * 11, _outline, 3);
     _line(canvas, upper + across * 7, upper + across * 13,
         const Color(0xFFB6C7AB), 2);
-    _drawHead(canvas, up);
+    _drawHead(canvas, pose, up);
     _drawArm(canvas, nearShoulder, pose.arm, false);
   }
 
@@ -263,9 +372,9 @@ class _PosePainter extends CustomPainter {
     final skin = far ? _backSkin : _skin;
     final sleeve = far ? _backKit : pine;
     final cuff = Offset.lerp(start, limb.joint, .47)!;
-    _line(canvas, start, limb.joint, skin, far ? 11 : 12.5);
-    _line(canvas, limb.joint, limb.contact, skin, far ? 8.5 : 9.5);
-    _line(canvas, start, cuff, sleeve, far ? 15 : 16.5);
+    _segment(canvas, start, limb.joint, skin, far ? 6 : 7, far ? 4 : 5);
+    _segment(canvas, limb.joint, limb.contact, skin, far ? 5 : 5.5, 3.5);
+    _segment(canvas, start, cuff, sleeve, far ? 8 : 9, far ? 6.5 : 7);
     _line(canvas, limb.contact, limb.contact + (limb.tip ?? const Offset(3, 3)),
         skin, 8);
     if (far) return;
@@ -278,18 +387,18 @@ class _PosePainter extends CustomPainter {
 
   void _drawLeg(Canvas canvas, Offset start, _Limb limb, bool far) {
     final kit = far ? _backKit : _kit;
+    final skin = far ? _backSkin : _skin;
     final cuff = Offset.lerp(start, limb.joint, .68)!;
-    _line(canvas, start, limb.joint, far ? _backSkin : _skin, far ? 16 : 18);
-    _line(canvas, limb.joint, limb.contact, far ? _backSkin : _skin,
-        far ? 11 : 13);
-    _line(canvas, start, cuff, kit, far ? 19 : 22);
+    _segment(canvas, start, limb.joint, skin, far ? 9 : 11, far ? 6 : 7);
+    _segment(canvas, limb.joint, limb.contact, skin, far ? 6.5 : 7.5, 4);
+    _segment(canvas, start, cuff, kit, far ? 10 : 12, far ? 8 : 9);
     final toe = limb.contact + (limb.tip ?? const Offset(12, 4));
     _line(canvas, limb.contact, toe, far ? _backKit : _outline, 10);
     _line(canvas, limb.contact + const Offset(2, 4), toe + const Offset(2, 4),
         const Color(0xFFD9E0CA), 2);
   }
 
-  void _drawHead(Canvas canvas, Offset up) {
+  void _drawHead(Canvas canvas, _Pose pose, Offset up) {
     final head = pose.head ?? pose.shoulder + up * 21;
     _line(canvas, pose.shoulder, Offset.lerp(pose.shoulder, head, .75)!, _skin,
         10);
@@ -332,7 +441,7 @@ class _PosePainter extends CustomPainter {
     if (delta.distance < 8) return;
     final direction = _unit(delta);
     final perpendicular = Offset(-direction.dy, direction.dx);
-    final offset = perpendicular * (perpendicular.dx < 0 ? 27 : -27);
+    final offset = perpendicular * (perpendicular.dx < 0 ? 37 : -37);
     final center = Offset(
       (target.dx + offset.dx).clamp(35, 325).toDouble(),
       (target.dy + offset.dy).clamp(33, 204).toDouble(),
@@ -346,7 +455,34 @@ class _PosePainter extends CustomPainter {
     _line(canvas, head + perpendicular * 7, end, _accent, 4.5);
   }
 
-  static Offset _unit(Offset direction) => direction / direction.distance;
+  static Offset _unit(Offset direction) =>
+      direction == Offset.zero ? Offset.zero : direction / direction.distance;
+
+  static void _curve(Path path, Offset control, Offset end) =>
+      path.quadraticBezierTo(control.dx, control.dy, end.dx, end.dy);
+
+  static void _segment(
+    Canvas canvas,
+    Offset start,
+    Offset end,
+    Color color,
+    double startRadius,
+    double endRadius,
+  ) {
+    final axis = _unit(end - start);
+    final across = Offset(-axis.dy, axis.dx);
+    final leading = across * startRadius;
+    final trailing = across * endRadius;
+    final top = start + leading;
+    final bottom = end - trailing;
+    final shape = Path()
+      ..moveTo(top.dx, top.dy)
+      ..lineTo((end + trailing).dx, (end + trailing).dy);
+    _curve(shape, end + axis * endRadius * 1.45, bottom);
+    shape.lineTo((start - leading).dx, (start - leading).dy);
+    _curve(shape, start - axis * startRadius * 1.45, top);
+    canvas.drawPath(shape..close(), Paint()..color = color);
+  }
 
   static void _line(
       Canvas canvas, Offset from, Offset to, Color color, double width) {

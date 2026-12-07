@@ -25,9 +25,8 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "play" -> {
-                        val cue = call.argument<String>("cue")
-                        val speed = call.argument<Double>("speed")?.toFloat() ?: 1f
-                        if (foreground && cue != null) voice?.play(cue, speed)
+                        val cue = call.arguments as? String
+                        if (foreground && cue != null) voice?.play(cue)
                         result.success(null)
                     }
                     "stop" -> {
@@ -81,19 +80,18 @@ class MainActivity : FlutterActivity() {
             .build()
         private val samples = mutableMapOf<String, Int>()
         private val loaded = mutableSetOf<Int>()
-        private var pending: Pair<Int, Float>? = null
+        private var pending: Int? = null
         private var stream = 0
 
         init {
             soundPool.setOnLoadCompleteListener { _, sample, status ->
                 if (status == 0) {
                     loaded.add(sample)
-                    val waiting = pending
-                    if (waiting?.first == sample && foreground) {
+                    if (pending == sample && foreground) {
                         pending = null
-                        start(sample, waiting.second)
+                        start(sample)
                     }
-                } else if (pending?.first == sample) {
+                } else if (pending == sample) {
                     pending = null
                 }
             }
@@ -105,20 +103,19 @@ class MainActivity : FlutterActivity() {
             if (resource == 0) 0 else soundPool.load(this@MainActivity, resource, 1)
         }
 
-        fun play(cue: String, speed: Float) {
+        fun play(cue: String) {
             stop()
             val sample = preload(cue)
             if (sample == 0) return
-            val rate = speed.coerceIn(0.8f, 1.2f)
             if (sample in loaded) {
-                start(sample, rate)
+                start(sample)
             } else {
-                pending = sample to rate
+                pending = sample
             }
         }
 
-        private fun start(sample: Int, rate: Float) {
-            stream = soundPool.play(sample, 1f, 1f, 1, 0, rate)
+        private fun start(sample: Int) {
+            stream = soundPool.play(sample, 1f, 1f, 1, 0, 1f)
         }
 
         fun stop() {

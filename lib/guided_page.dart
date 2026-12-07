@@ -129,8 +129,8 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
         guide: widget.guide,
         settings: settings,
         milliseconds: widget.milliseconds,
-        onCue: (voice, speed) {
-          if (_foreground) _send('play', {'cue': voice.name, 'speed': speed});
+        onCue: (voice) {
+          if (_foreground) _send('play', voice.name);
         },
         onSilence: () => _send('stop'),
       );

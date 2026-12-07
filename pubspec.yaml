@@ -1,7 +1,7 @@
 name: liuya_training
 description: 《囚徒健身》第一卷动作索引与训练记录
 publish_to: none
-version: 1.1.0+3
+version: 1.2.0+4
 
 environment:
   sdk: ^3.5.4
