@@ -189,7 +189,27 @@ class _PosePreview extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('动作分解', style: type.titleLarge),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('动作分解', style: type.titleLarge),
+            Text.rich(
+              const TextSpan(
+                children: [
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child:
+                        Icon(Icons.circle, size: 8, color: Color(0xFFB2473C)),
+                  ),
+                  TextSpan(text: '  红色标示发力重点'),
+                ],
+              ),
+              style: type.bodySmall?.copyWith(color: muted),
+            ),
+          ],
+        ),
         const SizedBox(height: 8),
         LayoutBuilder(
           builder: (context, box) {

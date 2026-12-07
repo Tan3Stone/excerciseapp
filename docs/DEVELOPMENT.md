@@ -23,7 +23,7 @@ flutter run
 | 动作分类、变式、单位和稳定编号 | [catalog.dart](../lib/catalog.dart) · [catalog_content.dart](../lib/catalog_content.dart) |
 | 分类、搜索、动作详情和放大图 | [library_page.dart](../lib/library_page.dart) · [exercise_page.dart](../lib/exercise_page.dart) |
 | 主线姿势、呼吸、时长和口令 | [movement_guide.dart](../lib/movement_guide.dart) · [guide_poses.dart](../lib/guide_poses.dart) |
-| 章末变式姿势和公用绘图 | [variant_poses.dart](../lib/variant_poses.dart) · [guide_art.dart](../lib/guide_art.dart) |
+| 章末变式姿势、场景和共用解剖人物 | [variant_poses.dart](../lib/variant_poses.dart) · [guide_art.dart](../lib/guide_art.dart) · [guide_anatomy.dart](../lib/guide_anatomy.dart) |
 | 跟练设置、生命周期与阶段切换 | [guided_page.dart](../lib/guided_page.dart) · [guided_controller.dart](../lib/guided_controller.dart) |
 | SQLite、本地记录与历史编辑 | [training_log.dart](../lib/training_log.dart) · [record_editor.dart](../lib/record_editor.dart) · [history_page.dart](../lib/history_page.dart) |
 | Android 音频与屏幕常亮 | [MainActivity.kt](../android/app/src/main/kotlin/app/liuya/liuya_training/MainActivity.kt) |
