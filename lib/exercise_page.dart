@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'catalog.dart';
+import 'exercise_stats.dart';
 import 'guide_art.dart';
 import 'guided_page.dart';
 import 'movement_guide.dart';
@@ -39,6 +40,14 @@ class _ExercisePage extends StatelessWidget {
             ),
             const SizedBox(height: 5),
             Text(exercise.name, style: theme.textTheme.headlineLarge),
+            const SizedBox(height: 12),
+            ListenableBuilder(
+              listenable: log,
+              builder: (context, _) => ExerciseTotals(
+                exercise: exercise,
+                stats: log.statsFor(exercise),
+              ),
+            ),
             const SizedBox(height: 16),
             if (captions.isNotEmpty) ...[
               _PosePreview(exercise: exercise, captions: captions),

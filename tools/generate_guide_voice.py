@@ -1,4 +1,4 @@
-"""Render the app's Mandarin cues using a local sherpa-onnx Kokoro model."""
+"""Render or master the app's Mandarin coach recordings, offline."""
 
 import argparse
 import re
@@ -6,9 +6,12 @@ import wave
 from pathlib import Path
 
 import numpy as np
-import sherpa_onnx
+import pyloudnorm
+import soundfile as sf
+from scipy.signal import butter, sosfilt
 
 ROOT = Path(__file__).resolve().parents[1]
+SPEAKERS = {"warm": "Vivian", "calm": "Ryan"}
 
 
 def prompts():
@@ -20,69 +23,83 @@ def prompts():
     return cues
 
 
-def load_model(directory):
-    model = sherpa_onnx.OfflineTtsKokoroModelConfig(
-        model=str(directory / "model.int8.onnx"),
-        voices=str(directory / "voices.bin"),
-        tokens=str(directory / "tokens.txt"),
-        lexicon=",".join(
-            str(directory / file) for file in ("lexicon-us-en.txt", "lexicon-zh.txt")
-        ),
-        data_dir=str(directory / "espeak-ng-data"),
+def synthesize(directory, pending):
+    """Produce draft takes. Pre-edited, named takes are always preferred."""
+    import torch
+    from qwen_tts import Qwen3TTSModel
+
+    torch.set_num_threads(min(6, torch.get_num_threads()))
+    torch.manual_seed(126)
+    model = Qwen3TTSModel.from_pretrained(
+        str(directory.resolve()), device_map="cpu", dtype=torch.float32,
+        attn_implementation="sdpa", local_files_only=True,
     )
-    config = sherpa_onnx.OfflineTtsConfig(
-        model=sherpa_onnx.OfflineTtsModelConfig(
-            kokoro=model, num_threads=2, provider="cpu"
-        ),
-        silence_scale=0.2,
-    )
-    if not config.validate():
-        raise SystemExit(f"Invalid Kokoro model directory: {directory}")
-    return sherpa_onnx.OfflineTts(config)
+    for offset in range(0, len(pending), 8):
+        batch = pending[offset:offset + 8]
+        waves, rate = model.generate_custom_voice(
+            text=[words for _, words, _ in batch],
+            speaker=[speaker for _, _, speaker in batch],
+            language="Chinese",
+            instruct="用自然的语调清晰流畅地朗读这句话。",
+            temperature=0.75, subtalker_temperature=0.75,
+            max_new_tokens=70, non_streaming_mode=False,
+        )
+        for (file, _, _), samples in zip(batch, waves, strict=True):
+            sf.write(file, samples, rate, subtype="PCM_16")
+            print(f"Draft: {file.name}")
 
 
-def write_cue(file, audio):
-    rate = audio.sample_rate
-    samples = np.array(audio.samples, dtype=np.float32)
-    voiced = np.flatnonzero(np.abs(samples) >= 0.0045)
+def master(file, destination):
+    samples, rate = sf.read(file)
+    if samples.ndim != 1 or rate != 24000 or not np.isfinite(samples).all():
+        raise ValueError(f"{file.name}: expected mono, 24 kHz, finite samples")
+    samples = sosfilt(butter(2, 65, "highpass", fs=rate, output="sos"), samples)
+    voiced = np.flatnonzero(np.abs(samples) >= 0.003)
     if not voiced.size:
-        raise ValueError(f"{file.name} has no speech")
+        raise ValueError(f"{file.name}: silent take")
 
-    # Keep a short margin around the speech so words start on cue.
-    first = max(0, voiced[0] - round(rate * 0.02))
-    last = min(samples.size, voiced[-1] + round(rate * 0.035))
+    # Leave space for soft consonants at the start and the end of each cue.
+    first = max(0, voiced[0] - round(rate * 0.025))
+    last = min(len(samples), voiced[-1] + round(rate * 0.045))
     samples = samples[first:last]
-    peak = np.max(np.abs(samples))
-    rms = np.sqrt(np.mean(samples**2))
-    samples *= min(0.86 / peak, 0.16 / rms)
-    fade = min(round(rate * 0.006), samples.size // 2)
-    ramp = np.linspace(0, 1, fade)
-    samples[:fade] *= ramp
-    samples[-fade:] *= ramp[::-1]
+    ramp = np.linspace(0, 1, round(rate * 0.005))
+    samples[:len(ramp)] *= ramp
+    samples[-len(ramp):] *= ramp[::-1]
+    loudness = pyloudnorm.Meter(rate, block_size=0.25).integrated_loudness(samples)
+    samples *= 10 ** ((-18 - loudness) / 20)
+    samples *= min(1, 0.90 / np.max(np.abs(samples)))
 
-    with wave.open(str(file), "wb") as stream:
+    with wave.open(str(destination), "wb") as stream:
         stream.setparams((1, 2, rate, 0, "NONE", ""))
-        stream.writeframes((samples * 32767).astype("<i2").tobytes())
-    return samples.size / rate
+        stream.writeframes(np.rint(samples * 32767).astype("<i2").tobytes())
+    return len(samples) / rate
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model-dir", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--speaker", type=int, default=36)
+    parser.add_argument("--model-dir", type=Path, help="Local Qwen3-TTS 1.7B CustomVoice")
+    parser.add_argument("--takes", required=True, type=Path, help="Input WAVs and draft cache")
+    parser.add_argument("--output", required=True, type=Path, help="Mastered, audition-ready WAVs")
+    parser.add_argument("--coach", choices=SPEAKERS)
     args = parser.parse_args()
-
-    engine = load_model(args.model_dir.resolve())
-    if not 0 <= args.speaker < engine.num_speakers:
-        parser.error(f"--speaker must be between 0 and {engine.num_speakers - 1}")
-
+    if args.takes.resolve() == args.output.resolve():
+        parser.error("Keep the original takes separate from mastered audio")
+    args.takes.mkdir(parents=True, exist_ok=True)
     args.output.mkdir(parents=True, exist_ok=True)
-    for cue, words in prompts():
-        audio = engine.generate(words, sid=args.speaker, speed=1.0)
-        file = args.output / f"guide_{cue.lower()}.wav"
-        duration = write_cue(file, audio)
-        print(f"{file.name:30} {duration:.3f}s  {words}")
+    tasks = [
+        (args.takes / f"guide_{coach}_{cue.lower()}.wav", words, speaker)
+        for cue, words in prompts()
+        for coach, speaker in SPEAKERS.items()
+        if not args.coach or args.coach == coach
+    ]
+    missing = [task for task in tasks if not task[0].exists()]
+    if missing:
+        if not args.model_dir:
+            parser.error(f"Supply {missing[0][0]} or specify --model-dir to generate drafts")
+        synthesize(args.model_dir, missing)
+    for source, words, _ in tasks:
+        duration = master(source, args.output / source.name)
+        print(f"{source.name:34} {duration:.3f}s  {words}")
 
 
 if __name__ == "__main__":

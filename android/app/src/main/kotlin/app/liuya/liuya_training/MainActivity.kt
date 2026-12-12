@@ -19,6 +19,14 @@ class MainActivity : FlutterActivity() {
         guideChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "liuya/guide").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "getCoach" -> result.success(getPreferences(MODE_PRIVATE).getString("guide_coach", null))
+                    "setCoach" -> {
+                        val coach = call.arguments as? String
+                        if (coach != null) {
+                            getPreferences(MODE_PRIVATE).edit().putString("guide_coach", coach).apply()
+                        }
+                        result.success(null)
+                    }
                     "prepare" -> {
                         val cues = call.arguments as? List<*>
                         cues?.filterIsInstance<String>()?.forEach { voice?.preload(it) }

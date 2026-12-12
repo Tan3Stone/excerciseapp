@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'catalog.dart';
 import 'exercise_page.dart';
+import 'exercise_stats.dart';
 import 'record_editor.dart';
 import 'theme.dart';
 import 'training_log.dart';
@@ -13,43 +14,138 @@ class HistoryPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ScreenWidth(
-        child: ListenableBuilder(
-          listenable: log,
-          builder: (context, _) {
-            final days = log.history;
-            if (days.isEmpty) {
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.history_rounded, size: 46, color: pine),
-                      const SizedBox(height: 12),
-                      Text(
-                        '还没有训练记录',
-                        style: Theme.of(context).textTheme.titleLarge,
+        child: DefaultTabController(
+          length: 2,
+          child: Column(
+            children: [
+              const TabBar(tabs: [Tab(text: '按日期'), Tab(text: '按动作')]),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    _ByDate(log: log),
+                    _ByExercise(log: log),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+class _ByExercise extends StatelessWidget {
+  const _ByExercise({required this.log});
+  final TrainingLog log;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: log,
+        builder: (context, _) {
+          final all = ExerciseCatalog.all;
+          final trained =
+              all.where((e) => log.statsFor(e).sessions > 0).toList()
+                ..sort((a, b) {
+                  final x = log.statsFor(a);
+                  final y = log.statsFor(b);
+                  final sessions = y.sessions.compareTo(x.sessions);
+                  if (sessions != 0) return sessions;
+                  final groups = y.groups.compareTo(x.groups);
+                  return groups != 0 ? groups : a.id.compareTo(b.id);
+                });
+          return ListView.separated(
+            key: const PageStorageKey('history-by-exercise'),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            itemCount: trained.length + 1,
+            separatorBuilder: (context, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('已练 ${trained.length} / ${all.length} 个动作',
+                        style: Theme.of(context).textTheme.titleLarge),
+                    const SizedBox(height: 6),
+                    const Text(
+                      '每次跟练至少确认一组才计入。同一动作当天手动记录的多组合计为一次训练。',
+                      style: TextStyle(color: muted, fontSize: 13),
+                    ),
+                  ],
+                );
+              }
+              final exercise = trained[index - 1];
+              return SurfaceCard(
+                onTap: () => openExercise(context, exercise, log),
+                child: Row(
+                  children: [
+                    FamilyIcon(exercise.family),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(exercise.name,
+                              style: Theme.of(context).textTheme.titleMedium),
+                          const SizedBox(height: 3),
+                          ExerciseSummary(
+                            exercise: exercise,
+                            stats: log.statsFor(exercise),
+                            showSides: true,
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        '在动作详情里记录第一组。',
-                        style: TextStyle(color: muted),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded, color: muted),
+                  ],
                 ),
               );
-            }
-            return ListView.separated(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-              itemCount: days.length,
-              separatorBuilder: (context, index) => const SizedBox(height: 22),
-              itemBuilder: (context, index) =>
-                  _HistoryDay(day: days[index], log: log),
+            },
+          );
+        },
+      );
+}
+
+class _ByDate extends StatelessWidget {
+  const _ByDate({required this.log});
+  final TrainingLog log;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: log,
+        builder: (context, _) {
+          final days = log.history;
+          if (days.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.history_rounded, size: 46, color: pine),
+                    const SizedBox(height: 12),
+                    Text(
+                      '还没有训练记录',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      '在动作详情里记录第一组。',
+                      style: TextStyle(color: muted),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
             );
-          },
-        ),
+          }
+          return ListView.separated(
+            key: const PageStorageKey('history-by-date'),
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+            itemCount: days.length,
+            separatorBuilder: (context, index) => const SizedBox(height: 22),
+            itemBuilder: (context, index) =>
+                _HistoryDay(day: days[index], log: log),
+          );
+        },
       );
 }
 

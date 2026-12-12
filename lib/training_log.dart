@@ -117,12 +117,70 @@ typedef HistoryEntry = ({
 });
 typedef DayHistory = ({DateTime date, List<HistoryEntry> exercises});
 
+/// One session is one entry in the history, regardless of the number of sets.
+class ExerciseStats {
+  const ExerciseStats._({
+    this.sessions = 0,
+    this.groups = 0,
+    this.amount = 0,
+    this.left = 0,
+    this.right = 0,
+  });
+
+  final int sessions;
+  final int groups;
+  final int amount;
+  final int left;
+  final int right;
+
+  ExerciseStats _addEntry(HistoryEntry entry) {
+    var total = amount;
+    var l = left;
+    var r = right;
+    for (final set in entry.sets) {
+      final values = set.values;
+      l += values.left ?? 0;
+      r += values.right ?? 0;
+      total += values.total ?? (values.left ?? 0) + (values.right ?? 0);
+    }
+    return ExerciseStats._(
+      sessions: sessions + 1,
+      groups: groups + entry.sets.length,
+      amount: total,
+      left: l,
+      right: r,
+    );
+  }
+}
+
 class TrainingLog extends ChangeNotifier {
   TrainingLog._(this._database, this._sets, this._sessions);
 
   final Database _database;
   final List<TrainingSet> _sets;
   final Map<int, GuideSession> _sessions;
+  Map<String, ExerciseStats>? _stats;
+
+  ExerciseStats statsFor(Exercise exercise) {
+    final stats = _stats ??= _summarize();
+    return stats[exercise.id] ?? const ExerciseStats._();
+  }
+
+  Map<String, ExerciseStats> _summarize() {
+    final result = <String, ExerciseStats>{};
+    for (final day in history) {
+      for (final entry in day.exercises) {
+        final id = entry.exercise.id;
+        result[id] = (result[id] ?? const ExerciseStats._())._addEntry(entry);
+      }
+    }
+    return result;
+  }
+
+  void _setsChanged() {
+    _stats = null;
+    notifyListeners();
+  }
 
   static Future<void> _addGuideTables(Database database) async {
     await database.execute('''
@@ -363,7 +421,7 @@ class TrainingLog extends ChangeNotifier {
       final byTime = b.recordedAt.compareTo(a.recordedAt);
       return byTime == 0 ? b.id.compareTo(a.id) : byTime;
     });
-    notifyListeners();
+    _setsChanged();
   }
 
   Future<void> edit(TrainingSet set, SetValues values) async {
@@ -380,7 +438,7 @@ class TrainingLog extends ChangeNotifier {
     final index = _sets.indexWhere((entry) => entry.id == set.id);
     _sets[index] = TrainingSet(set.id, set.exerciseId, set.recordedAt, values,
         sessionId: set.sessionId, groupNumber: set.groupNumber);
-    notifyListeners();
+    _setsChanged();
   }
 
   Future<void> remove(TrainingSet set) async {
@@ -390,7 +448,7 @@ class TrainingLog extends ChangeNotifier {
       whereArgs: [set.id],
     );
     _sets.removeWhere((entry) => entry.id == set.id);
-    notifyListeners();
+    _setsChanged();
   }
 
   Future<void> close() async {

@@ -39,37 +39,53 @@ void main() {
           isTrue);
       if (!static) expect(guide.phases.last.pose, 0, reason: exercise.id);
       for (final phase in guide.phases.where((phase) => phase.seconds > 0)) {
-        final previous = shortestPhaseByVoice[phase.voice];
-        if (previous == null || phase.seconds < previous) {
-          shortestPhaseByVoice[phase.voice] = phase.seconds;
+        for (final voice in [phase.voice, phase.voice.forRep(1)]) {
+          final previous = shortestPhaseByVoice[voice];
+          if (previous == null || phase.seconds < previous) {
+            shortestPhaseByVoice[voice] = phase.seconds;
+          }
         }
       }
     }
     expect(poses, 131);
     expect(guideFor(ExerciseCatalog.find('dip')!), isNull);
 
-    for (final voice in GuideVoice.values) {
-      final bytes = File(
-              'android/app/src/main/res/raw/guide_${voice.name.toLowerCase()}.wav')
-          .readAsBytesSync();
-      expect(String.fromCharCodes(bytes.take(4)), 'RIFF', reason: voice.name);
-      expect(String.fromCharCodes(bytes.skip(8).take(4)), 'WAVE',
-          reason: voice.name);
-      expect(bytes.length, greaterThan(5000), reason: voice.name);
-      final pcm = ByteData.sublistView(bytes);
-      expect(pcm.getUint16(20, Endian.little), 1, reason: voice.name);
-      expect(pcm.getUint16(22, Endian.little), 1, reason: voice.name);
-      expect(pcm.getUint16(34, Endian.little), 16, reason: voice.name);
-      if (shortestPhaseByVoice[voice] case final seconds?) {
-        final sampleRate = pcm.getUint32(24, Endian.little);
-        final durationMs = (bytes.length - 44) * 1000 / (sampleRate * 2);
-        // Allow one UI tick for Android to start a preloaded cue.
-        expect(durationMs, lessThan(seconds * 1000 / 1.2 - 70),
+    for (final coach in GuideCoach.values) {
+      for (final voice in GuideVoice.values) {
+        final bytes =
+            File('android/app/src/main/res/raw/guide_${coach.clip(voice)}.wav')
+                .readAsBytesSync();
+        expect(String.fromCharCodes(bytes.take(4)), 'RIFF', reason: voice.name);
+        expect(String.fromCharCodes(bytes.skip(8).take(4)), 'WAVE',
             reason: voice.name);
+        expect(bytes.length, greaterThan(5000), reason: voice.name);
+        final pcm = ByteData.sublistView(bytes);
+        expect(pcm.getUint16(20, Endian.little), 1, reason: voice.name);
+        expect(pcm.getUint16(22, Endian.little), 1, reason: voice.name);
+        expect(pcm.getUint16(34, Endian.little), 16, reason: voice.name);
+        final sampleRate = pcm.getUint32(24, Endian.little);
+        expect(sampleRate, 24000, reason: voice.name);
+        final durationMs = (bytes.length - 44) * 1000 / (sampleRate * 2);
+        if (shortestPhaseByVoice[voice] case final seconds?) {
+          // Allow one UI tick for Android to start a preloaded cue.
+          expect(durationMs, lessThan(seconds * 1000 / 1.2 - 70),
+              reason: voice.name);
+        }
+        final deadline = switch (voice) {
+          GuideVoice.shortRest => 1000,
+          GuideVoice.hold => 2000,
+          GuideVoice.rest => 3000,
+          GuideVoice.ready || GuideVoice.nextSet => 5000,
+          _ => null,
+        };
+        if (deadline != null) {
+          expect(durationMs, lessThan(deadline - 70), reason: voice.name);
+        }
+        final hasSound = Iterable<int>.generate((bytes.length - 44) ~/ 2).any(
+            (sample) =>
+                pcm.getInt16(44 + sample * 2, Endian.little).abs() > 500);
+        expect(hasSound, isTrue, reason: voice.name);
       }
-      final hasSound = Iterable<int>.generate((bytes.length - 44) ~/ 2).any(
-          (sample) => pcm.getInt16(44 + sample * 2, Endian.little).abs() > 500);
-      expect(hasSound, isTrue, reason: voice.name);
     }
   });
 
@@ -123,6 +139,37 @@ void main() {
     expect(workout.run.moment, GuideMoment.prepare);
   });
 
+  test('spoken variations keep the same phases, timing and counts', () {
+    final cues = <GuideVoice>[];
+    final exercise = ExerciseCatalog.find('push-05')!;
+    var time = 0;
+    final workout = GuidedWorkout(
+      exercise: exercise,
+      guide: guideFor(exercise)!,
+      settings:
+          const GuideSettings(groups: 1, target: 3, restSeconds: 0, speed: 1),
+      milliseconds: () => time,
+      onCue: cues.add,
+    )..start();
+    addTearDown(workout.dispose);
+    for (final t in [5000, 7000, 8000, 10000, 12000, 13000, 15000]) {
+      time = t;
+      workout.tick();
+    }
+    expect(cues, [
+      GuideVoice.ready,
+      GuideVoice.lower,
+      GuideVoice.steady,
+      GuideVoice.press,
+      GuideVoice.lowerSlow,
+      GuideVoice.pauseBriefly,
+      GuideVoice.pushUp,
+      GuideVoice.lower,
+    ]);
+    expect(workout.completedInSide, 2);
+    expect(workout.phase?.breath, GuideBreath.inhale);
+  });
+
   test('holds start on confirmation and preserve time before early exit', () {
     final test = _WorkoutTest('handstand-02', target: 15, speed: 1.2);
     test.advance(60000);
@@ -137,6 +184,32 @@ void main() {
     test.run.finishExit();
     expect(test.run.proposedValues.total, 4);
     expect(test.run.moment, GuideMoment.confirm);
+  });
+
+  test('one-second holds and rests use short cues', () {
+    var now = 0;
+    final voices = <GuideVoice>[];
+    final exercise = ExerciseCatalog.find('handstand-02')!;
+    final workout = GuidedWorkout(
+      exercise: exercise,
+      guide: guideFor(exercise)!,
+      settings:
+          const GuideSettings(groups: 2, target: 1, restSeconds: 1, speed: 1),
+      milliseconds: () => now,
+      onCue: voices.add,
+    )..start();
+    addTearDown(workout.dispose);
+    workout.startHold();
+    expect(voices.last, GuideVoice.steady);
+    now = 1000;
+    workout.tick();
+    expect(voices.last, GuideVoice.exit);
+    workout.finishExit();
+    workout.confirmSet(saved: true);
+    expect(voices.last, GuideVoice.shortRest);
+    now = 2000;
+    workout.tick();
+    expect(voices.last, GuideVoice.enter);
   });
 
   test('frog raise has a distinct extension stage and applies cadence speed',
@@ -168,6 +241,60 @@ void main() {
     test.advance(10000);
     expect(test.run.moment, GuideMoment.confirm);
     expect(test.run.proposedValues.format(Measure.reps), '左 1 次 · 右 1 次');
+  });
+
+  testWidgets(
+      'previews both coaches without saving a session and cancels on background',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.reset);
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_voiceChannel, (call) async {
+      calls.add(call);
+      return call.method == 'getCoach' ? 'calm' : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_voiceChannel, null));
+    final log = await tester.runAsync(() => TrainingLog.open(
+        factory: databaseFactoryFfiNoIsolate,
+        databasePath: inMemoryDatabasePath));
+    addTearDown(() => log!.close());
+    final exercise = ExerciseCatalog.find('push-05')!;
+    await tester.pumpWidget(MaterialApp(
+      theme: trainingTheme,
+      home: GuidedWorkoutPage(
+          exercise: exercise, guide: guideFor(exercise)!, log: log!),
+    ));
+    await tester.pumpAndSettle();
+    final preview = find.text('试听口令');
+    await tester.ensureVisible(preview);
+    await tester.pumpAndSettle();
+    await tester.tap(preview);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 2));
+    final plays =
+        calls.where((c) => c.method == 'play').map((c) => c.arguments);
+    expect(plays, ['calm_lower', 'calm_steady', 'calm_press']);
+    await tester.ensureVisible(find.text('温和女声'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('温和女声'));
+    await tester.pumpAndSettle();
+    expect(calls.singleWhere((c) => c.method == 'setCoach').arguments, 'warm');
+    await tester.tap(preview);
+    await tester.pump();
+    expect(plays.last, 'warm_lower');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump(const Duration(seconds: 6));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(plays, hasLength(4));
+    expect(calls.last.method, 'stop');
+    expect(log.history, isEmpty);
+    expect(log.lastGuideSettings(exercise), isNull);
+    expect(preview, findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('editing the proposed amount saves the actual value after pause',
@@ -205,7 +332,8 @@ void main() {
     now = 5200;
     await tester.pump(const Duration(milliseconds: 100));
     expect(
-        calls.any((call) => call.method == 'play' && call.arguments == 'lower'),
+        calls.any(
+            (call) => call.method == 'play' && call.arguments == 'warm_lower'),
         isTrue);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     now += 100000;
@@ -217,7 +345,7 @@ void main() {
     await tester.pump();
     expect(
         calls.where(
-            (call) => call.method == 'play' && call.arguments == 'lower'),
+            (call) => call.method == 'play' && call.arguments == 'warm_lower'),
         hasLength(1));
     now += 4800;
     await tester.pump(const Duration(milliseconds: 100));

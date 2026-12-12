@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liuya_training/catalog.dart';
 import 'package:liuya_training/guide_art.dart';
 import 'package:liuya_training/main.dart';
 import 'package:liuya_training/training_log.dart';
@@ -44,12 +45,16 @@ void main() {
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
     }
+    expect(find.text('1 次'), findsOneWidget);
+    expect(find.text('2 组'), findsOneWidget);
+    expect(find.text('27 次'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('15 次'), 180);
     expect(find.text('15 次'), findsOneWidget);
     expect(find.text('12 次'), findsOneWidget);
 
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
+    expect(find.text('练过 1 次 · 2 组 · 共 27 次'), findsOneWidget);
     await tester.tap(find.byTooltip('清除搜索'));
     await tester.pumpAndSettle();
     expect(find.text('上次训练'), findsOneWidget);
@@ -64,6 +69,49 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('16 次'), findsOneWidget);
     expect(find.text('12 次'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('按动作'));
+    await tester.pumpAndSettle();
+    expect(find.text('已练 1 / 106 个动作'), findsOneWidget);
+    expect(find.text('练过 1 次 · 2 组 · 共 28 次'), findsOneWidget);
+    await tester.tap(find.text('墙壁俯卧撑'));
+    await tester.pumpAndSettle();
+    expect(find.text('28 次'), findsOneWidget);
+  });
+
+  testWidgets('exercise totals use the actual unit and show both sides',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 700);
+    addTearDown(tester.view.reset);
+    final log = await tester.runAsync(() async {
+      final db = await TrainingLog.open(
+        factory: databaseFactoryFfiNoIsolate,
+        databasePath: inMemoryDatabasePath,
+      );
+      await db.add(
+          ExerciseCatalog.find('handstand-walk')!, const SetValues.single(20));
+      await db.add(ExerciseCatalog.find('lizard-bridge')!,
+          const SetValues.sides(left: 30));
+      await db.add(ExerciseCatalog.find('lizard-bridge')!,
+          const SetValues.sides(right: 20));
+      return db;
+    });
+    await tester.pumpWidget(TrainingApp(openLog: () async => log!));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('训练记录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('按动作'));
+    await tester.pumpAndSettle();
+    expect(find.text('练过 1 次 · 1 组 · 共 20 步'), findsOneWidget);
+    expect(find.text('练过 1 次 · 2 组 · 共 50 秒'), findsOneWidget);
+    expect(find.text('左 30 秒 · 右 20 秒'), findsOneWidget);
+    await tester.tap(find.text('蜥蜴桥'));
+    await tester.pumpAndSettle();
+    expect(find.text('累计时长'), findsOneWidget);
+    expect(find.text('50 秒'), findsOneWidget);
+    expect(find.text('左 30 秒 · 右 20 秒'), findsOneWidget);
   });
 
   testWidgets('records timed holds and validates a single-side set',

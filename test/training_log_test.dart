@@ -48,6 +48,11 @@ void main() {
     expect(log.latestSetsFor(push).map((set) => set.values.total), [15, 12]);
     expect(log.latestSetsFor(hold).single.values.format(hold.measure), '30 秒');
     expect(log.latest?.exercise.id, oneLeg.id);
+    final legs = log.statsFor(oneLeg);
+    expect((legs.sessions, legs.groups, legs.amount, legs.left, legs.right),
+        (1, 2, 18, 5, 13));
+    expect(log.statsFor(hold).amount, 30);
+    expect(log.statsFor(push).amount, 27);
     expect(
       log.latest!.sets.map((set) => set.values.format(oneLeg.measure)),
       ['左 5 次 · 右 6 次', '右 7 次'],
@@ -55,7 +60,9 @@ void main() {
 
     final firstPush = log.latestSetsFor(push).first;
     await log.edit(firstPush, const SetValues.single(16));
+    expect(log.statsFor(push).amount, 28);
     await log.remove(log.latestSetsFor(oneLeg).last);
+    expect(log.statsFor(oneLeg).amount, 11);
     await log.close();
     log = await open();
     final edited = log.latestSetsFor(push).first;
@@ -63,6 +70,10 @@ void main() {
     expect(edited.recordedAt, firstPush.recordedAt);
     expect(edited.values.total, 16);
     expect(log.latestSetsFor(oneLeg).single.values.right, 6);
+    expect(log.statsFor(oneLeg).right, 6);
+    await log.remove(log.latestSetsFor(oneLeg).single);
+    expect(log.statsFor(oneLeg).sessions, 0);
+    expect(log.statsFor(oneLeg).amount, 0);
   });
 
   test('upgrades a 1.0 database and records each guided group once', () async {
@@ -126,5 +137,89 @@ void main() {
     expect(guided.sets.map((set) => set.values.total), [6, 5]);
     expect(guided.session!.settings.target, 8);
     expect(log.lastGuideSettings(exercise)?.speed, 0.8);
+    final stats = log.statsFor(exercise);
+    expect((stats.sessions, stats.groups, stats.amount), (2, 3, 23));
+  });
+
+  test('each saved guide counts once across midnight, manual sets by day',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('liuyi_stats_');
+    final file = path.join(dir.path, 'training.sqlite');
+    final factory = databaseFactoryFfiNoIsolate;
+    Future<TrainingLog> open() =>
+        TrainingLog.open(factory: factory, databasePath: file);
+    var log = await open();
+    addTearDown(() async {
+      await log.close();
+      await dir.delete(recursive: true);
+    });
+    final push = ExerciseCatalog.find('push-05')!;
+    const settings =
+        GuideSettings(groups: 3, target: 12, restSeconds: 0, speed: 1);
+    await log.startGuide(push, settings);
+    expect(log.statsFor(push).sessions, 0);
+    final started = DateTime(2026, 1, 3, 23, 59);
+    final nextDay = DateTime(2026, 1, 4, 0, 1);
+    await log.close();
+    final db = await factory.openDatabase(file);
+    for (final at in [started, started, nextDay]) {
+      await db.insert('training_sets', {
+        'exercise_id': push.id,
+        'recorded_at': at.millisecondsSinceEpoch,
+        'total': 3,
+      });
+    }
+    for (final amount in [5, 7]) {
+      final id = await db.insert('guide_sessions', {
+        'exercise_id': push.id,
+        'started_at': started.millisecondsSinceEpoch,
+        'planned_groups': 3,
+        'target': 12,
+        'rest_seconds': 0,
+        'speed': 1,
+      });
+      for (final (index, at) in [started, nextDay].indexed) {
+        await db.insert('training_sets', {
+          'exercise_id': push.id,
+          'session_id': id,
+          'group_number': index + 1,
+          'recorded_at': at.millisecondsSinceEpoch,
+          'total': amount,
+        });
+      }
+    }
+    await db.close();
+    log = await open();
+    final stats = log.statsFor(push);
+    expect((stats.sessions, stats.groups, stats.amount), (4, 7, 33));
+    expect(log.history.first.exercises, hasLength(1));
+    expect(log.history.last.exercises, hasLength(3));
+  });
+
+  test('all 106 stable IDs track actual units without duplicating variants',
+      () async {
+    final log = await TrainingLog.open(
+        factory: databaseFactoryFfiNoIsolate,
+        databasePath: inMemoryDatabasePath);
+    addTearDown(log.close);
+    for (final (i, exercise) in ExerciseCatalog.all.indexed) {
+      await log.add(
+          exercise,
+          exercise.perSide
+              ? SetValues.sides(left: i + 1, right: 1)
+              : SetValues.single(i + 2));
+    }
+    for (final (i, exercise) in ExerciseCatalog.all.indexed) {
+      final stats = log.statsFor(exercise);
+      expect((stats.sessions, stats.groups, stats.amount), (1, 1, i + 2),
+          reason: exercise.id);
+    }
+    final dips = [
+      for (final f in [ExerciseFamily.push, ExerciseFamily.pull])
+        ExerciseCatalog.variants(f)
+            .singleWhere((e) => e.exercise?.id == 'dip')
+            .exercise!
+    ];
+    expect(log.statsFor(dips.first), same(log.statsFor(dips.last)));
   });
 }

@@ -51,6 +51,9 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
   late double _speed;
   GuidedWorkout? _workout;
   Timer? _ticker;
+  Timer? _previewTimer;
+  GuideCoach _coach = GuideCoach.warm;
+  bool _coachSelected = false;
   int? _sessionId;
   bool _starting = false;
   bool _saving = false;
@@ -72,12 +75,81 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
     WidgetsBinding.instance.addObserver(this);
     _foreground = WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    _send('prepare', GuideVoice.values.map((voice) => voice.name).toList());
+    unawaited(_restoreCoach());
+  }
+
+  Future<void> _restoreCoach() async {
+    String? name;
+    try {
+      name = await _platform.invokeMethod<String>('getCoach');
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      // The default voice also works without saved preferences.
+    }
+    if (!mounted || _coachSelected || _starting || _workout != null) return;
+    setState(
+        () => _coach = GuideCoach.values.asNameMap()[name] ?? GuideCoach.warm);
+    _prepareClips();
+  }
+
+  void _prepareClips() {
+    final voices = {
+      GuideVoice.ready,
+      GuideVoice.confirm,
+      GuideVoice.done,
+      GuideVoice.rest,
+      GuideVoice.shortRest,
+      GuideVoice.nextSet,
+      if (_isHold) GuideVoice.steady,
+      if (widget.exercise.perSide) GuideVoice.switchSide,
+      for (final phase in widget.guide.phases) ...[
+        phase.voice,
+        phase.voice.forRep(1),
+      ],
+    };
+    _send('prepare', voices.map(_coach.clip).toList());
+  }
+
+  void _chooseCoach(GuideCoach coach) {
+    _stopPreview();
+    setState(() {
+      _coachSelected = true;
+      _coach = coach;
+    });
+    _send('setCoach', coach.name);
+    _prepareClips();
+  }
+
+  void _stopPreview() {
+    if (_previewTimer == null) return;
+    _previewTimer!.cancel();
+    _send('stop');
+    setState(() => _previewTimer = null);
+  }
+
+  void _preview() {
+    if (_previewTimer != null) return _stopPreview();
+    if (!_foreground || _starting) return;
+    _coachSelected = true;
+    var index = 0;
+    void playNext() {
+      if (index == widget.guide.phases.length) return _stopPreview();
+      final phase = widget.guide.phases[index++];
+      _send('play', _coach.clip(phase.voice));
+      final ms = _isHold
+          ? (phase.voice == GuideVoice.enter ? 4000 : 2400)
+          : (phase.seconds * 1000 / _speed).round();
+      _previewTimer = Timer(Duration(milliseconds: ms), playNext);
+    }
+
+    setState(playNext);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    if (!_foreground) _stopPreview();
     final workout = _workout;
     if (workout == null || workout.moment == GuideMoment.done) return;
     if (!_foreground) workout.pause();
@@ -88,6 +160,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
+    _previewTimer?.cancel();
     _workout?.dispose();
     _groups.dispose();
     _target.dispose();
@@ -110,6 +183,8 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
 
   Future<void> _start() async {
     if (_starting || !_setupForm.currentState!.validate()) return;
+    _stopPreview();
+    _prepareClips();
     FocusManager.instance.primaryFocus?.unfocus();
     final settings = GuideSettings(
       groups: int.parse(_groups.text.trim()),
@@ -130,7 +205,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
         settings: settings,
         milliseconds: widget.milliseconds,
         onCue: (voice) {
-          if (_foreground) _send('play', voice.name);
+          if (_foreground) _send('play', _coach.clip(voice));
         },
         onSilence: () => _send('stop'),
       );
@@ -269,6 +344,42 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
               ),
               const SizedBox(height: 17),
               SurfaceCard(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                            child: Text('跟练语音',
+                                style:
+                                    Theme.of(context).textTheme.titleMedium)),
+                        TextButton.icon(
+                          onPressed: _starting ? null : _preview,
+                          icon: Icon(_previewTimer == null
+                              ? Icons.volume_up_outlined
+                              : Icons.stop_rounded),
+                          label: Text(_previewTimer == null ? '试听口令' : '停止试听'),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final coach in GuideCoach.values)
+                          ChoiceChip(
+                            label: Text(coach.label),
+                            selected: _coach == coach,
+                            onSelected:
+                                _starting ? null : (_) => _chooseCoach(coach),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              SurfaceCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -310,7 +421,10 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
                             ChoiceChip(
                               label: Text(label),
                               selected: _speed == speed,
-                              onSelected: (_) => setState(() => _speed = speed),
+                              onSelected: (_) {
+                                _stopPreview();
+                                setState(() => _speed = speed);
+                              },
                             ),
                         ],
                       ),

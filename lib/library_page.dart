@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'catalog.dart';
 import 'exercise_page.dart';
+import 'exercise_stats.dart';
 import 'theme.dart';
 import 'training_log.dart';
 
@@ -81,6 +82,8 @@ class _LibraryPageState extends State<LibraryPage> {
               ),
             for (final exercise in results) ...[
               _ExerciseRow(
+                exercise: exercise,
+                log: widget.log,
                 title: exercise.name,
                 subtitle: '${exercise.family.title} · ${exercise.kind}',
                 onTap: () {
@@ -352,8 +355,9 @@ class _FamilyPage extends StatelessWidget {
               children: [
                 for (final exercise in ExerciseCatalog.steps(family))
                   _ExerciseRow(
+                    exercise: exercise,
+                    log: log,
                     title: exercise.name,
-                    subtitle: exercise.perSide ? '分左右记录' : null,
                     step: exercise.step,
                     onTap: () => openExercise(context, exercise, log),
                   ),
@@ -364,6 +368,8 @@ class _FamilyPage extends StatelessWidget {
               children: [
                 for (final entry in variants)
                   _ExerciseRow(
+                    exercise: entry.exercise,
+                    log: log,
                     title: entry.title,
                     subtitle: entry.destination == null
                         ? null
@@ -409,12 +415,16 @@ class _FamilyList extends StatelessWidget {
 
 class _ExerciseRow extends StatelessWidget {
   const _ExerciseRow({
+    required this.exercise,
+    required this.log,
     required this.title,
     required this.onTap,
     this.subtitle,
     this.step,
   });
 
+  final Exercise? exercise;
+  final TrainingLog log;
   final String title;
   final VoidCallback onTap;
   final String? subtitle;
@@ -452,6 +462,14 @@ class _ExerciseRow extends StatelessWidget {
                   Text(title, style: Theme.of(context).textTheme.titleMedium),
                   if (subtitle case final caption?)
                     Text(caption, style: const TextStyle(color: muted)),
+                  if (exercise case final item?)
+                    ListenableBuilder(
+                      listenable: log,
+                      builder: (context, _) => ExerciseSummary(
+                        exercise: item,
+                        stats: log.statsFor(item),
+                      ),
+                    ),
                 ],
               ),
             ),

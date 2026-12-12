@@ -272,16 +272,22 @@ class GuidedWorkout extends ChangeNotifier {
 
   void _speak() {
     if (_muted || paused) return;
+    if (_moment == GuideMoment.hold && settings.target == 1) {
+      onCue?.call(GuideVoice.steady);
+      return;
+    }
     final voice = phase?.voice ??
         switch (_moment) {
           GuideMoment.prepare =>
             _group > 1 && !_rightSide ? GuideVoice.nextSet : GuideVoice.ready,
           GuideMoment.swap => GuideVoice.switchSide,
           GuideMoment.confirm => GuideVoice.confirm,
-          GuideMoment.rest => GuideVoice.rest,
+          GuideMoment.rest =>
+            settings.restSeconds < 3 ? GuideVoice.shortRest : GuideVoice.rest,
           GuideMoment.done => GuideVoice.done,
           _ => GuideVoice.ready,
         };
-    onCue?.call(voice);
+    onCue?.call(
+        _moment == GuideMoment.motion ? voice.forRep(completedInSide) : voice);
   }
 }

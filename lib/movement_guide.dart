@@ -1,5 +1,15 @@
 import 'catalog.dart';
 
+enum GuideCoach {
+  warm('温和女声'),
+  calm('沉稳男声');
+
+  const GuideCoach(this.label);
+  final String label;
+
+  String clip(GuideVoice voice) => '${name}_${voice.name.toLowerCase()}';
+}
+
 enum GuideBreath {
   inhale('吸气'),
   exhale('呼气'),
@@ -10,39 +20,67 @@ enum GuideBreath {
 }
 
 enum GuideVoice {
-  ready('准备'),
-  lower('吸气，下放'),
-  steady('稳住'),
-  press('呼气，推起'),
-  squat('吸气，下蹲'),
-  stand('呼气，站起'),
-  tuck('呼气，收膝'),
-  foldLegs('吸气，收膝'),
-  extendLegs('吸气，伸腿'),
-  driveLegs('呼气，伸腿'),
-  pull('呼气，上拉'),
-  lift('呼气，抬腿'),
-  straighten('伸膝'),
-  raiseHips('抬髋'),
-  breatheRaiseHips('呼气，抬髋'),
-  lowerHips('慢慢放低'),
-  reachWall('扶墙'),
-  walkDown('手沿墙下移'),
-  walkUp('手沿墙上移'),
-  reachFloor('缓慢成桥'),
-  returnStanding('回到站姿'),
-  backBend('向后弯身'),
-  enter('慢慢就位'),
-  hold('自然呼吸'),
-  exit('缓慢退出'),
-  switchSide('换侧'),
-  confirm('确认本组'),
-  rest('休息'),
-  nextSet('下一组'),
-  done('训练结束');
+  ready('准备好，跟我一起慢慢来。'),
+  lower('吸气，下放。'),
+  steady('稳住。'),
+  press('呼气，推起。'),
+  squat('吸气，下蹲。'),
+  stand('呼气，站起来。'),
+  tuck('呼气，收膝。'),
+  foldLegs('吸气，收膝。'),
+  extendLegs('吸气，伸腿。'),
+  driveLegs('呼气，伸腿。'),
+  pull('呼气，向上拉。'),
+  lift('呼气，抬腿。'),
+  straighten('伸直。'),
+  raiseHips('把髋抬起来。'),
+  breatheRaiseHips('呼气，抬髋。'),
+  lowerHips('慢慢放下来。'),
+  reachWall('双手扶好墙。'),
+  walkDown('双手沿墙慢慢往下移。'),
+  walkUp('双手沿着墙，慢慢往上移。'),
+  reachFloor('双手撑地，慢慢成桥。'),
+  returnStanding('回到站姿，站稳。'),
+  backBend('慢慢向后弯。'),
+  enter('慢慢就位，准备好了再开始。'),
+  hold('保持自然呼吸。'),
+  exit('好，慢慢退出来。'),
+  switchSide('换到右边，准备好了再开始。'),
+  confirm('这一组结束了。'),
+  rest('放松一下，休息一会儿。'),
+  shortRest('休息。'),
+  nextSet('好，我们准备下一组。'),
+  done('今天的跟练结束了，辛苦啦。'),
+  lowerSlow('吸气，慢慢放。'),
+  pushUp('呼气，推起来。'),
+  pauseBriefly('停一下。'),
+  squatSlow('吸气，往下蹲。'),
+  standTall('呼气，起身。'),
+  pullUp('呼气，拉起来。'),
+  liftLegs('呼气，腿抬高。'),
+  drawIn('呼气，收回膝盖。'),
+  liftHips('髋部抬高。'),
+  lowerGently('控制住，放低。');
 
   const GuideVoice(this.words);
   final String words;
+
+  GuideVoice forRep(int index) {
+    if (index.isEven) return this;
+    return switch (this) {
+      lower => lowerSlow,
+      steady => pauseBriefly,
+      press => pushUp,
+      squat => squatSlow,
+      stand => standTall,
+      pull => pullUp,
+      lift => liftLegs,
+      tuck => drawIn,
+      raiseHips => liftHips,
+      lowerHips => lowerGently,
+      _ => this,
+    };
+  }
 }
 
 class GuidePhase {

@@ -26,6 +26,7 @@ flutter run
 | 章末变式姿势、场景和共用解剖人物 | [variant_poses.dart](../lib/variant_poses.dart) · [guide_art.dart](../lib/guide_art.dart) · [guide_anatomy.dart](../lib/guide_anatomy.dart) |
 | 跟练设置、生命周期与阶段切换 | [guided_page.dart](../lib/guided_page.dart) · [guided_controller.dart](../lib/guided_controller.dart) |
 | SQLite、本地记录与历史编辑 | [training_log.dart](../lib/training_log.dart) · [record_editor.dart](../lib/record_editor.dart) · [history_page.dart](../lib/history_page.dart) |
+| 按动作汇总与详情指标 | [training_log.dart](../lib/training_log.dart) · [exercise_stats.dart](../lib/exercise_stats.dart) |
 | Android 音频与屏幕常亮 | [MainActivity.kt](../android/app/src/main/kotlin/app/liuya/liuya_training/MainActivity.kt) |
 
 ## 动作和跟练
@@ -41,20 +42,30 @@ flutter run
 - `training_sets` 保存动作 ID、记录时间和实际量。普通动作使用总量，单侧动作使用左右值。
 - `guide_sessions` 保存跟练目标、组数、速度与休息。确认一组后，对应 `training_sets` 行通过 `session_id` 和 `group_number` 关联批次。唯一索引保证每批次的一组只保存一次。
 - 1.0 的库升级到 2 时保留已有行，补充跟练表和关联列。需要改表时在迁移中处理已有数据库，并在测试中用旧结构验证升级与编辑。
+- `TrainingLog.statsFor` 按动作 ID 汇总现有历史。每次跟练以批次为单位，跨日也只算一次。同一动作同一天的手动记录合并为一次训练。没有保存组的批次不计入。每次新增、编辑或删除组时，统计缓存失效。单侧量按左右实做相加，缺一侧时该侧计零。单位来自 `Exercise.measure`。
 
 ## 普通话口令
 
-Android 从 `res/raw/guide_<口令编号>.wav` 加载中文口令，资源名使用 `GuideVoice` 枚举的小写标识。播放由 `liuya/guide` 通道控制，暂停或切后台时清除当前与待播口令。三档速度下的语音采用同一个音高和语速，动作阶段按设置计时。
+Android 通过 `liuya/guide` 和 SoundPool 播放 `res/raw/guide_<音色>_<口令编号>.wav`，编号来自 `GuideVoice` 的小写标识。温和女声对应 `warm`，沉稳男声对应 `calm`。Android 私有偏好设置保存 `guide_coach`，各动作共用。只预加载当前动作需要的口令。跟练速度改变动作阶段时长，语音维持原音高和语速。
 
-1. 使用 Python 3.12，新建一个本地虚拟环境并安装生成工具。
-   ```sh
-   python -m pip install sherpa-onnx==1.12.40 numpy
-   ```
-2. 下载并解压 sherpa-onnx 的 `kokoro-int8-multi-lang-v1_1.tar.bz2` 到 `build/voice-model`。[模型下载说明](https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html)
-3. 先把新片段输出到构建目录，试听所有口令。确认最短阶段的「稳住」和「伸膝」完整，再复制进 APK 资源目录。
-   ```sh
-   python tools/generate_guide_voice.py --model-dir build/voice-model/kokoro-int8-multi-lang-v1_1 --output build/voice-preview
-   ```
-4. 复制生成的 `guide_*.wav` 到 `android/app/src/main/res/raw`，执行 `flutter test test/guided_workout_test.dart`，在离线设备核对发音、组间切换和静音。
+试听仅播放一轮当前动作的口令。换音色、换速度、开始跟练、切后台和离开页面都会停止试听。动态动作由 `GuideVoice.forRep` 选择同义口令。静态保持时长为一秒时播「稳住」，休息不足三秒时播「休息」。
 
-口令由 Kokoro-82M v1.1 zh 合成。模型按 Apache-2.0 发布，sherpa-onnx 用于开发阶段生成音频。手机安装包内随附成品 WAV。[Kokoro 模型与致谢](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) · [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
+### 更新口令
+
+正式构建直接使用仓库中的 WAV。重制语音时在电脑上用 [Qwen3-TTS 1.7B CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice) 的 Vivian 和 Ryan 预设合成。无需上传声音、训练记录或下载模型到手机。
+
+1. 使用 Python 3.12 虚拟环境。准备本地模型目录，包含 `speech_tokenizer` 子目录。执行以下命令生成初稿和试听文件。
+
+   ```sh
+   python -m pip install torch==2.9.1 torchaudio==2.9.1 qwen-tts==0.1.1 "gradio<6" numpy scipy pyloudnorm soundfile
+   python tools/generate_guide_voice.py --model-dir build/coach/model --takes build/coach/takes --output build/voice-preview
+   ```
+
+2. 逐句听校。短句可按一整次动作连读，再沿停顿分切。例如「来，吸气下放，呼气推起」去掉开头的「来」，分成 `lower` 和 `press`。用选好的 24 kHz 单声道 WAV 替换 `--takes` 目录里同名的初稿。发布音频经过选段，重新合成的结果会有差异。
+3. 已备齐全部片段时只需安装 `numpy scipy pyloudnorm soundfile`，运行下列命令进行首尾留白、淡入淡出与响度处理。用 `--coach warm` 或 `--coach calm` 可只处理一套。
+
+   ```sh
+   python tools/generate_guide_voice.py --takes build/coach/takes --output build/voice-preview
+   ```
+
+4. 将试听通过的 WAV 复制到 `android/app/src/main/res/raw`，执行 `flutter test test/guided_workout_test.dart`。在 1.2× 下确认口令完整，尤其注意「稳住」「停一下」「伸直」。在离线设备核对动作、呼吸、换侧和静音。
