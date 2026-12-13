@@ -153,18 +153,20 @@ class SurfaceCard extends StatelessWidget {
     super.key,
     required this.child,
     this.onTap,
+    this.highlighted = false,
     this.padding = const EdgeInsets.all(16),
   });
 
   final Widget child;
   final VoidCallback? onTap;
+  final bool highlighted;
   final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) => Material(
-        color: card,
+        color: highlighted ? pine : card,
         shape: RoundedRectangleBorder(
-          side: const BorderSide(color: line),
+          side: BorderSide(color: highlighted ? pine : line),
           borderRadius: BorderRadius.circular(16),
         ),
         clipBehavior: Clip.antiAlias,
@@ -176,14 +178,15 @@ class SurfaceCard extends StatelessWidget {
 }
 
 class FamilyIcon extends StatelessWidget {
-  const FamilyIcon(this.family, {super.key});
+  const FamilyIcon(this.family, {super.key, this.highlighted = false});
 
   final ExerciseFamily family;
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
         decoration: BoxDecoration(
-          color: mist,
+          color: highlighted ? lime : mist,
           borderRadius: BorderRadius.circular(12),
         ),
         child: SizedBox.square(

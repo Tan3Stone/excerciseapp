@@ -7,9 +7,10 @@ import 'theme.dart';
 import 'training_log.dart';
 
 class LibraryPage extends StatefulWidget {
-  const LibraryPage({super.key, required this.log});
+  const LibraryPage({super.key, required this.log, required this.today});
 
   final TrainingLog log;
+  final DateTime today;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
@@ -42,13 +43,15 @@ class _LibraryPageState extends State<LibraryPage> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
         children: [
-          if (searching)
-            const SizedBox.shrink()
-          else
-            const Padding(
-              padding: EdgeInsets.only(bottom: 16),
-              child: _LibraryCover(),
-            ),
+          ListenableBuilder(
+            listenable: widget.log,
+            builder: (context, _) => searching || widget.log.history.isNotEmpty
+                ? const SizedBox.shrink()
+                : const Padding(
+                    padding: EdgeInsets.only(bottom: 16),
+                    child: _LibraryCover(),
+                  ),
+          ),
           TextField(
             controller: _search,
             textInputAction: TextInputAction.search,
@@ -107,7 +110,13 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
             Text('动作分类', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
-            _FamilyGrid(log: widget.log),
+            ListenableBuilder(
+              listenable: widget.log,
+              builder: (context, _) => _FamilyGrid(
+                log: widget.log,
+                trained: widget.log.trainedFamiliesOn(widget.today),
+              ),
+            ),
           ],
         ],
       ),
@@ -259,9 +268,10 @@ class _RecentTraining extends StatelessWidget {
 }
 
 class _FamilyGrid extends StatelessWidget {
-  const _FamilyGrid({required this.log});
+  const _FamilyGrid({required this.log, required this.trained});
 
   final TrainingLog log;
+  final Set<ExerciseFamily> trained;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -279,39 +289,77 @@ class _FamilyGrid extends StatelessWidget {
               for (final family in ExerciseFamily.values)
                 SizedBox(
                   width: width,
-                  child: SurfaceCard(
-                    padding: const EdgeInsets.all(13),
+                  child: _FamilyCard(
+                    family: family,
+                    trained: trained.contains(family),
                     onTap: () => _openFamily(context, family, log),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            FamilyIcon(family),
-                            const Icon(
-                              Icons.chevron_right_rounded,
-                              color: muted,
-                              size: 19,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 9),
-                        Text(
-                          family.title,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        Text(
-                          family.focus,
-                          style: const TextStyle(fontSize: 12, color: muted),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
             ],
           );
         },
+      );
+}
+
+class _FamilyCard extends StatelessWidget {
+  const _FamilyCard({
+    required this.family,
+    required this.trained,
+    required this.onTap,
+  });
+
+  final ExerciseFamily family;
+  final bool trained;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => SurfaceCard(
+        highlighted: trained,
+        padding: const EdgeInsets.all(13),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                FamilyIcon(family, highlighted: trained),
+                if (trained) ...[
+                  const SizedBox(width: 6),
+                  const Expanded(
+                    child: Text(
+                      '今日已练',
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        color: lime,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.check_circle_rounded, color: lime, size: 17),
+                ] else
+                  const Icon(Icons.chevron_right_rounded,
+                      color: muted, size: 19),
+              ],
+            ),
+            const SizedBox(height: 9),
+            Text(
+              family.title,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: trained ? Colors.white : ink,
+                  ),
+            ),
+            Text(
+              family.focus,
+              style: TextStyle(
+                fontSize: 12,
+                color: trained ? const Color(0xFFCEDDD1) : muted,
+              ),
+            ),
+          ],
+        ),
       );
 }
 

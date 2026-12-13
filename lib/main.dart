@@ -111,8 +111,42 @@ class _Home extends StatefulWidget {
   State<_Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<_Home> {
+class _HomeState extends State<_Home> with WidgetsBindingObserver {
   int _page = 0;
+  late DateTime _today;
+  Timer? _midnight;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _today = _scheduleDayChange();
+  }
+
+  DateTime _scheduleDayChange() {
+    _midnight?.cancel();
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    _midnight = Timer(tomorrow.difference(now), _refreshDay);
+    return DateUtils.dateOnly(now);
+  }
+
+  void _refreshDay() {
+    final date = _scheduleDayChange();
+    if (date != _today) setState(() => _today = date);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshDay();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _midnight?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -158,8 +192,8 @@ class _HomeState extends State<_Home> {
       body: IndexedStack(
         index: _page,
         children: [
-          LibraryPage(log: widget.log),
-          HistoryPage(log: widget.log),
+          LibraryPage(log: widget.log, today: _today),
+          HistoryPage(log: widget.log, today: _today),
         ],
       ),
       bottomNavigationBar: NavigationBar(

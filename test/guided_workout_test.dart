@@ -243,6 +243,103 @@ void main() {
     expect(test.run.proposedValues.format(Measure.reps), '左 1 次 · 右 1 次');
   });
 
+  test('switching sides while paused keeps only completed left reps', () {
+    final test = _WorkoutTest('squat-07', target: 8);
+    test.advance(16700);
+    test.run.pause();
+    test.advance(60000);
+    test.run.finishLeftSide();
+    expect(test.run.moment, GuideMoment.swap);
+    expect(test.run.proposedValues.left, 2);
+    test.run.endSet();
+    expect(test.run.moment, GuideMoment.confirm);
+    expect(test.run.proposedValues.right, isNull);
+  });
+
+  test('a paused start or zero-rest transition waits for resume', () {
+    final exercise = ExerciseCatalog.find('push-05')!;
+    final cues = <GuideVoice>[];
+    var now = 0;
+    final workout = GuidedWorkout(
+      exercise: exercise,
+      guide: guideFor(exercise)!,
+      settings:
+          const GuideSettings(groups: 2, target: 1, restSeconds: 0, speed: 1),
+      milliseconds: () => now,
+      onCue: cues.add,
+    )..start(startPaused: true);
+    addTearDown(workout.dispose);
+    expect(cues, isEmpty);
+    expect(workout.paused, isTrue);
+    workout.resume();
+    now = 10000;
+    workout.tick();
+    expect(workout.moment, GuideMoment.confirm);
+    cues.clear();
+    workout.confirmSet(saved: true, startPaused: true);
+    now += 60000;
+    workout.tick();
+    expect(workout.group, 2);
+    expect(workout.remainingMs, 5000);
+    expect(workout.completedInSide, 0);
+    expect(cues, isEmpty);
+  });
+
+  testWidgets('switch early, finish the right side and background during save',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.reset);
+    final log = await tester.runAsync(() => TrainingLog.open(
+        factory: databaseFactoryFfiNoIsolate,
+        databasePath: inMemoryDatabasePath));
+    addTearDown(() => log!.close());
+    final exercise = ExerciseCatalog.find('squat-07')!;
+    var now = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: trainingTheme,
+      home: GuidedWorkoutPage(
+        exercise: exercise,
+        guide: guideFor(exercise)!,
+        log: log!,
+        milliseconds: () => now,
+      ),
+    ));
+    await tester.tap(find.text('开始'));
+    await tester.pump(const Duration(milliseconds: 300));
+    now = 35000;
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('提前换侧'));
+    await tester.pump();
+    expect(find.text('左侧已引导 6 次'), findsOneWidget);
+    expect(find.text('左侧'), findsNothing);
+    expect(find.text('提前结束本组'), findsOneWidget);
+    await tester.tap(find.text('开始右侧'));
+    await tester.pump();
+    expect(find.text('右侧'), findsOneWidget);
+    now += 45000;
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // Interrupt synchronously, before SQLite completes its first await.
+    final confirm = find.widgetWithText(FilledButton, '确认本组');
+    tester.widget<FilledButton>(confirm).onPressed!();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump(const Duration(milliseconds: 300));
+    final values = log.latest!.sets.single.values;
+    expect(values.left, 6);
+    expect(values.right, 8);
+    now += 70100;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('已暂停'), findsOneWidget);
+    expect(find.text('60 秒'), findsOneWidget);
+    await tester.tap(find.text('继续休息'));
+    now += 1000;
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('59 秒'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
       'previews both coaches without saving a session and cancels on background',
       (tester) async {

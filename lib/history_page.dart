@@ -5,12 +5,14 @@ import 'exercise_page.dart';
 import 'exercise_stats.dart';
 import 'record_editor.dart';
 import 'theme.dart';
+import 'training_heatmap.dart';
 import 'training_log.dart';
 
 class HistoryPage extends StatelessWidget {
-  const HistoryPage({super.key, required this.log});
+  const HistoryPage({super.key, required this.log, required this.today});
 
   final TrainingLog log;
+  final DateTime today;
 
   @override
   Widget build(BuildContext context) => ScreenWidth(
@@ -22,7 +24,7 @@ class HistoryPage extends StatelessWidget {
               Expanded(
                 child: TabBarView(
                   children: [
-                    _ByDate(log: log),
+                    _ByDate(log: log, today: today),
                     _ByExercise(log: log),
                   ],
                 ),
@@ -104,65 +106,109 @@ class _ByExercise extends StatelessWidget {
       );
 }
 
-class _ByDate extends StatelessWidget {
-  const _ByDate({required this.log});
+class _ByDate extends StatefulWidget {
+  const _ByDate({required this.log, required this.today});
   final TrainingLog log;
+  final DateTime today;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: log,
-        builder: (context, _) {
-          final days = log.history;
-          if (days.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.history_rounded, size: 46, color: pine),
-                    const SizedBox(height: 12),
-                    Text(
-                      '还没有训练记录',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      '在动作详情里记录第一组。',
-                      style: TextStyle(color: muted),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
+  State<_ByDate> createState() => _ByDateState();
+}
+
+class _ByDateState extends State<_ByDate> with AutomaticKeepAliveClientMixin {
+  int? _year;
+  DateTime? _selected;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void didUpdateWidget(_ByDate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.today != widget.today) {
+      _selected = null;
+      _year = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return ListenableBuilder(
+      listenable: widget.log,
+      builder: (context, _) {
+        final history = widget.log.history;
+        final days = history.where((day) {
+          if (_selected != null) return day.date == _selected;
+          return _year == null || day.date.year == _year;
+        }).toList();
+        return ListView.separated(
+          key: const PageStorageKey('history-by-date'),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          itemCount: 1 + (days.isEmpty ? 1 : days.length),
+          separatorBuilder: (context, index) => const SizedBox(height: 18),
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return TrainingHeatmap(
+                history: history,
+                today: widget.today,
+                year: _year,
+                selected: _selected,
+                onYearChanged: (year) => setState(() {
+                  _year = year;
+                  _selected = null;
+                }),
+                onSelected: (date) => setState(() {
+                  _selected = date == _selected ? null : date;
+                }),
+              );
+            }
+            if (days.isEmpty) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  _selected != null
+                      ? '这一天没有训练记录'
+                      : _year != null
+                          ? '这一年没有训练记录'
+                          : '还没有训练记录\n在动作详情里记录第一组。',
+                  style: const TextStyle(color: muted),
+                  textAlign: TextAlign.center,
                 ),
-              ),
+              );
+            }
+            return _HistoryDay(
+              day: days[index - 1],
+              log: widget.log,
+              showDate: _selected == null,
             );
-          }
-          return ListView.separated(
-            key: const PageStorageKey('history-by-date'),
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-            itemCount: days.length,
-            separatorBuilder: (context, index) => const SizedBox(height: 22),
-            itemBuilder: (context, index) =>
-                _HistoryDay(day: days[index], log: log),
-          );
-        },
-      );
+          },
+        );
+      },
+    );
+  }
 }
 
 class _HistoryDay extends StatelessWidget {
-  const _HistoryDay({required this.day, required this.log});
+  const _HistoryDay({
+    required this.day,
+    required this.log,
+    required this.showDate,
+  });
 
   final DayHistory day;
   final TrainingLog log;
+  final bool showDate;
 
   @override
   Widget build(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            dayLabel(day.date),
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
+          if (showDate)
+            Text(
+              '${dayLabel(day.date)} · ${day.groups} 组',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
           for (final item in day.exercises)
             Padding(
               padding: const EdgeInsets.only(top: 9),

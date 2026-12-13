@@ -117,6 +117,10 @@ typedef HistoryEntry = ({
 });
 typedef DayHistory = ({DateTime date, List<HistoryEntry> exercises});
 
+extension DayTotals on DayHistory {
+  int get groups => exercises.fold(0, (sum, entry) => sum + entry.sets.length);
+}
+
 /// One session is one entry in the history, regardless of the number of sets.
 class ExerciseStats {
   const ExerciseStats._({
@@ -160,6 +164,16 @@ class TrainingLog extends ChangeNotifier {
   final List<TrainingSet> _sets;
   final Map<int, GuideSession> _sessions;
   Map<String, ExerciseStats>? _stats;
+  List<DayHistory>? _history;
+
+  Set<ExerciseFamily> trainedFamiliesOn(DateTime day) => {
+        for (final record in history)
+          if (record.date == day)
+            for (final entry in record.exercises) ...[
+              entry.exercise.family,
+              if (entry.exercise.alsoIn case final other?) other,
+            ],
+      };
 
   ExerciseStats statsFor(Exercise exercise) {
     final stats = _stats ??= _summarize();
@@ -179,6 +193,7 @@ class TrainingLog extends ChangeNotifier {
 
   void _setsChanged() {
     _stats = null;
+    _history = null;
     notifyListeners();
   }
 
@@ -305,13 +320,17 @@ class TrainingLog extends ChangeNotifier {
       ..sort((a, b) => a.groupNumber!.compareTo(b.groupNumber!));
   }
 
-  List<DayHistory> get history {
-    final days = <DateTime, Map<(String, int?), List<TrainingSet>>>{};
+  List<DayHistory> get history => _history ??= _groupHistory();
+
+  List<DayHistory> _groupHistory() {
+    final days = <DateTime, Map<(Exercise, int?), List<TrainingSet>>>{};
     for (final set in _sets) {
+      final exercise = ExerciseCatalog.find(set.exerciseId);
+      if (exercise == null) continue;
       final started = _sessions[set.sessionId]?.startedAt ?? set.recordedAt;
       final date = DateTime(started.year, started.month, started.day);
       final day = days.putIfAbsent(date, () => {});
-      day.putIfAbsent((set.exerciseId, set.sessionId), () => []).add(set);
+      day.putIfAbsent((exercise, set.sessionId), () => []).add(set);
     }
     final dates = days.keys.toList()..sort((a, b) => b.compareTo(a));
     return [
@@ -320,16 +339,15 @@ class TrainingLog extends ChangeNotifier {
           date: date,
           exercises: [
             for (final item in days[date]!.entries)
-              if (ExerciseCatalog.find(item.key.$1) case final exercise?)
-                (
-                  exercise: exercise,
-                  session: _sessions[item.key.$2],
-                  sets: item.key.$2 == null
-                      ? item.value.reversed.toList()
-                      : (item.value.toList()
-                        ..sort((a, b) =>
-                            a.groupNumber!.compareTo(b.groupNumber!))),
-                ),
+              (
+                exercise: item.key.$1,
+                session: _sessions[item.key.$2],
+                sets: item.key.$2 == null
+                    ? item.value.reversed.toList()
+                    : (item.value.toList()
+                      ..sort(
+                          (a, b) => a.groupNumber!.compareTo(b.groupNumber!))),
+              ),
           ],
         ),
     ];

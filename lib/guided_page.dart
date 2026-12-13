@@ -57,6 +57,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
   int? _sessionId;
   bool _starting = false;
   bool _saving = false;
+  bool _pauseAfterWrite = false;
   bool _closing = false;
   bool _foreground = true;
   String? _startError;
@@ -149,7 +150,10 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-    if (!_foreground) _stopPreview();
+    if (!_foreground) {
+      _stopPreview();
+      if (_starting || _saving) _pauseAfterWrite = true;
+    }
     final workout = _workout;
     if (workout == null || workout.moment == GuideMoment.done) return;
     if (!_foreground) workout.pause();
@@ -194,6 +198,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
     );
     setState(() {
       _starting = true;
+      _pauseAfterWrite = !_foreground;
       _startError = null;
     });
     try {
@@ -215,8 +220,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
         _starting = false;
       });
       _send('awake', _foreground);
-      workout.start();
-      if (!_foreground) workout.pause();
+      workout.start(startPaused: _pauseAfterWrite);
       _ticker = Timer.periodic(
           const Duration(milliseconds: 70), (_) => workout.tick());
     } catch (_) {
@@ -231,7 +235,10 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
   Future<void> _confirm(SetValues? values) async {
     final workout = _workout!;
     if (_saving || workout.moment != GuideMoment.confirm) return;
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _pauseAfterWrite = !_foreground;
+    });
     try {
       if (values != null) {
         await widget.log.confirmGuideSet(
@@ -242,7 +249,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
         );
       }
       if (!mounted) return;
-      workout.confirmSet(saved: values != null);
+      workout.confirmSet(saved: values != null, startPaused: _pauseAfterWrite);
       if (workout.moment == GuideMoment.done) {
         _ticker?.cancel();
         _send('awake', false);
@@ -461,6 +468,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
     }
     final phase = workout.phase;
     final isRest = workout.moment == GuideMoment.rest;
+    final swapping = workout.moment == GuideMoment.swap;
     final done = workout.moment == GuideMoment.done;
     final String title = phase?.title ??
         switch (workout.moment) {
@@ -484,13 +492,14 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
                 Text(groupLabel,
                     style: const TextStyle(
                         color: muted, fontWeight: FontWeight.w700)),
-                if (widget.exercise.perSide && !isRest)
+                if (swapping)
+                  Text('左侧已引导 ${workout.completedInSide} 次',
+                      style: const TextStyle(color: muted))
+                else if (widget.exercise.perSide && !isRest)
                   Text(workout.rightSide ? '右侧' : '左侧',
                       style: const TextStyle(
                           color: pine, fontWeight: FontWeight.w700)),
-                if (!workout.isHoldingExercise &&
-                    !isRest &&
-                    workout.moment != GuideMoment.swap)
+                if (!workout.isHoldingExercise && !isRest && !swapping)
                   Text(
                       '已引导 ${workout.completedInSide} / ${workout.settings.target} 次',
                       style: const TextStyle(color: muted)),
@@ -523,17 +532,14 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
                   exercise: widget.exercise,
                   pose: phase?.pose ?? 0,
                   fromPose: workout.fromPose,
-                  rightSide:
-                      workout.rightSide || workout.moment == GuideMoment.swap,
+                  rightSide: workout.rightSide || swapping,
                 ),
               ),
             ),
             const SizedBox(height: 13),
             Text(
                 phase?.cue ??
-                    (workout.moment == GuideMoment.swap
-                        ? '换好支撑侧，再开始右侧。'
-                        : widget.guide.poses.first),
+                    (swapping ? '换好支撑侧，再开始右侧。' : widget.guide.poses.first),
                 style: Theme.of(context).textTheme.bodyLarge),
           ],
         ],
@@ -567,8 +573,10 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
         _ => _GuideActions(
             label: workout.paused ? '继续' : '暂停',
             onAction: workout.paused ? workout.resume : workout.pause,
-            alternate: '提前结束本组',
-            onAlternate: workout.endSet,
+            alternate: workout.canSwitchEarly ? '提前换侧' : '提前结束本组',
+            onAlternate: workout.canSwitchEarly
+                ? workout.finishLeftSide
+                : workout.endSet,
           ),
       };
 }

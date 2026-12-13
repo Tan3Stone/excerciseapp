@@ -58,6 +58,10 @@ class GuidedWorkout extends ChangeNotifier {
   bool get hasTimer => _deadline != null;
   int get _now => _milliseconds?.call() ?? _clock.elapsedMilliseconds;
   int get completedInSide => _rightSide ? _right : _left;
+  bool get canSwitchEarly =>
+      exercise.perSide &&
+      !_rightSide &&
+      (_moment == GuideMoment.prepare || _moment == GuideMoment.motion);
 
   GuidePhase? get phase => switch (_moment) {
         GuideMoment.motion => guide.phases[_phase],
@@ -97,11 +101,11 @@ class GuidedWorkout extends ChangeNotifier {
           left: _left == 0 ? null : _left, right: _right == 0 ? null : _right)
       : SetValues.single(_left);
 
-  void start() {
+  void start({bool startPaused = false}) {
     if (_started) return;
     _started = true;
     _prepare(_now);
-    _publish();
+    _publish(startPaused: startPaused);
   }
 
   void tick() {
@@ -150,6 +154,14 @@ class GuidedWorkout extends ChangeNotifier {
     _publish();
   }
 
+  void finishLeftSide() {
+    if (!canSwitchEarly) return;
+    final now = _now;
+    if (!paused) _advanceDue(now);
+    _set(GuideMoment.swap, now);
+    _publish();
+  }
+
   void startOtherSide() {
     if (_moment != GuideMoment.swap) return;
     _rightSide = true;
@@ -173,7 +185,7 @@ class GuidedWorkout extends ChangeNotifier {
     _publish();
   }
 
-  void confirmSet({required bool saved}) {
+  void confirmSet({required bool saved, bool startPaused = false}) {
     if (_moment != GuideMoment.confirm) return;
     if (saved) _confirmed++;
     final now = _now;
@@ -184,7 +196,7 @@ class GuidedWorkout extends ChangeNotifier {
     } else {
       _set(GuideMoment.rest, now, milliseconds: settings.restSeconds * 1000);
     }
-    _publish();
+    _publish(startPaused: startPaused);
   }
 
   void skipRest() {
@@ -265,7 +277,8 @@ class GuidedWorkout extends ChangeNotifier {
     _transition++;
   }
 
-  void _publish() {
+  void _publish({bool startPaused = false}) {
+    if (startPaused) _pausedRemaining = _length;
     _speak();
     notifyListeners();
   }

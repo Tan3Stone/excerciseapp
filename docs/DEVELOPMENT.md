@@ -27,6 +27,7 @@ flutter run
 | 跟练设置、生命周期与阶段切换 | [guided_page.dart](../lib/guided_page.dart) · [guided_controller.dart](../lib/guided_controller.dart) |
 | SQLite、本地记录与历史编辑 | [training_log.dart](../lib/training_log.dart) · [record_editor.dart](../lib/record_editor.dart) · [history_page.dart](../lib/history_page.dart) |
 | 按动作汇总与详情指标 | [training_log.dart](../lib/training_log.dart) · [exercise_stats.dart](../lib/exercise_stats.dart) |
+| 今日分类标记和按日期热力图 | [library_page.dart](../lib/library_page.dart) · [history_page.dart](../lib/history_page.dart) · [training_heatmap.dart](../lib/training_heatmap.dart) |
 | Android 音频与屏幕常亮 | [MainActivity.kt](../android/app/src/main/kotlin/app/liuya/liuya_training/MainActivity.kt) |
 
 ## 动作和跟练
@@ -44,6 +45,12 @@ flutter run
 - 1.0 的库升级到 2 时保留已有行，补充跟练表和关联列。需要改表时在迁移中处理已有数据库，并在测试中用旧结构验证升级与编辑。
 - `TrainingLog.statsFor` 按动作 ID 汇总现有历史。每次跟练以批次为单位，跨日也只算一次。同一动作同一天的手动记录合并为一次训练。没有保存组的批次不计入。每次新增、编辑或删除组时，统计缓存失效。单侧量按左右实做相加，缺一侧时该侧计零。单位来自 `Exercise.measure`。
 
+### 每日统计
+
+首页和热力图共用 `TrainingLog.history`。手动组按本地记录日归类，跟练组按批次开始日归类。`DayTotals.groups` 计算实际保存的组数，`trainedFamiliesOn` 取当日动作所属的分类，包含 `alsoIn` 的共用入口。未保存的批次没有组，不计入。增删改后清除历史与动作统计缓存，数据库仍为 v2。
+
+`main.dart` 在本地午夜和应用回到前台时检查日期。热力图按自然日起算，近一年包含今天和之前 364 天，选当年时截止到今天。`training_heatmap.dart` 的 `_levels` 定义组数区间与色阶，图例使用同一份配置。各档只表示组数，不代表训练强度或达标要求。
+
 ## 普通话口令
 
 Android 通过 `liuya/guide` 和 SoundPool 播放 `res/raw/guide_<音色>_<口令编号>.wav`，编号来自 `GuideVoice` 的小写标识。温和女声对应 `warm`，沉稳男声对应 `calm`。Android 私有偏好设置保存 `guide_coach`，各动作共用。只预加载当前动作需要的口令。跟练速度改变动作阶段时长，语音维持原音高和语速。
@@ -54,18 +61,18 @@ Android 通过 `liuya/guide` 和 SoundPool 播放 `res/raw/guide_<音色>_<口�
 
 正式构建直接使用仓库中的 WAV。重制语音时在电脑上用 [Qwen3-TTS 1.7B CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice) 的 Vivian 和 Ryan 预设合成。无需上传声音、训练记录或下载模型到手机。
 
-1. 使用 Python 3.12 虚拟环境。准备本地模型目录，包含 `speech_tokenizer` 子目录。执行以下命令生成初稿和试听文件。
+1. 使用 Python 3.12 虚拟环境。将模型和它的 `speech_tokenizer` 子目录放在 `local/coach/model/`，选好的录音放在 `local/coach/takes/`。`local/` 不提交到 Git，请单独备份。只有可重新生成的试听文件放在 `build/`，以免清理构建时丢失原始素材。
 
    ```sh
    python -m pip install torch==2.9.1 torchaudio==2.9.1 qwen-tts==0.1.1 "gradio<6" numpy scipy pyloudnorm soundfile
-   python tools/generate_guide_voice.py --model-dir build/coach/model --takes build/coach/takes --output build/voice-preview
+   python tools/generate_guide_voice.py --model-dir local/coach/model --takes local/coach/takes --output build/voice-preview
    ```
 
 2. 逐句听校。短句可按一整次动作连读，再沿停顿分切。例如「来，吸气下放，呼气推起」去掉开头的「来」，分成 `lower` 和 `press`。用选好的 24 kHz 单声道 WAV 替换 `--takes` 目录里同名的初稿。发布音频经过选段，重新合成的结果会有差异。
 3. 已备齐全部片段时只需安装 `numpy scipy pyloudnorm soundfile`，运行下列命令进行首尾留白、淡入淡出与响度处理。用 `--coach warm` 或 `--coach calm` 可只处理一套。
 
    ```sh
-   python tools/generate_guide_voice.py --takes build/coach/takes --output build/voice-preview
+   python tools/generate_guide_voice.py --takes local/coach/takes --output build/voice-preview
    ```
 
 4. 将试听通过的 WAV 复制到 `android/app/src/main/res/raw`，执行 `flutter test test/guided_workout_test.dart`。在 1.2× 下确认口令完整，尤其注意「稳住」「停一下」「伸直」。在离线设备核对动作、呼吸、换侧和静音。

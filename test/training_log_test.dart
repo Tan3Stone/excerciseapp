@@ -45,6 +45,12 @@ void main() {
     await log.close();
     log = await open();
     expect(log.history.single.exercises.length, 3);
+    expect(log.history.single.groups, 5);
+    expect(log.trainedFamiliesOn(log.history.single.date), {
+      ExerciseFamily.push,
+      ExerciseFamily.squat,
+      ExerciseFamily.handstand,
+    });
     expect(log.latestSetsFor(push).map((set) => set.values.total), [15, 12]);
     expect(log.latestSetsFor(hold).single.values.format(hold.measure), '30 秒');
     expect(log.latest?.exercise.id, oneLeg.id);
@@ -158,6 +164,7 @@ void main() {
         GuideSettings(groups: 3, target: 12, restSeconds: 0, speed: 1);
     await log.startGuide(push, settings);
     expect(log.statsFor(push).sessions, 0);
+    expect(log.history, isEmpty);
     final started = DateTime(2026, 1, 3, 23, 59);
     final nextDay = DateTime(2026, 1, 4, 0, 1);
     await log.close();
@@ -194,6 +201,31 @@ void main() {
     expect((stats.sessions, stats.groups, stats.amount), (4, 7, 33));
     expect(log.history.first.exercises, hasLength(1));
     expect(log.history.last.exercises, hasLength(3));
+    expect(log.history.map((day) => day.groups), [1, 6]);
+    await log.remove(log.history.first.exercises.single.sets.single);
+    expect(log.trainedFamiliesOn(DateTime(2026, 1, 4)), isEmpty);
+    expect(log.trainedFamiliesOn(DateTime(2026, 1, 3)), {ExerciseFamily.push});
+    expect(log.history.single.groups, 6);
+  });
+
+  test('shared variant marks both families but counts each saved set once',
+      () async {
+    final log = await TrainingLog.open(
+      factory: databaseFactoryFfiNoIsolate,
+      databasePath: inMemoryDatabasePath,
+    );
+    addTearDown(log.close);
+    final dip = ExerciseCatalog.find('dip')!;
+    await log.add(dip, const SetValues.single(8));
+    final day = log.history.single.date;
+    expect(
+        log.trainedFamiliesOn(day), {ExerciseFamily.push, ExerciseFamily.pull});
+    expect(log.history.single.groups, 1);
+    await log.edit(log.latest!.sets.single, const SetValues.single(4));
+    expect(log.history.single.groups, 1);
+    await log.remove(log.latest!.sets.single);
+    expect(log.trainedFamiliesOn(day), isEmpty);
+    expect(log.history, isEmpty);
   });
 
   test('all 106 stable IDs track actual units without duplicating variants',

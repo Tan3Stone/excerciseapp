@@ -30,7 +30,10 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
-/release/*.apk
+/release/**/*.apk
+
+# Local voice assets, models and QA archives
+/local/
 
 # Symbolication related
 app.*.symbols
