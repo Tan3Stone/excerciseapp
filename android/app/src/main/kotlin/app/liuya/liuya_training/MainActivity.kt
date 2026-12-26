@@ -11,19 +11,21 @@ import java.util.Locale
 class MainActivity : FlutterActivity() {
     private var voice: GuideVoicePlayer? = null
     private var guideChannel: MethodChannel? = null
+    private var settingsChannel: MethodChannel? = null
     private var foreground = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         voice = GuideVoicePlayer()
-        guideChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "liuya/guide").apply {
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        guideChannel = MethodChannel(messenger, "liuya/guide").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "getCoach" -> result.success(getPreferences(MODE_PRIVATE).getString("guide_coach", null))
+                    "getCoach" -> result.success(prefs.getString("coach", null) ?: prefs.getString("guide_coach", null))
                     "setCoach" -> {
                         val coach = call.arguments as? String
                         if (coach != null) {
-                            getPreferences(MODE_PRIVATE).edit().putString("guide_coach", coach).apply()
+                            prefs.edit().putString("coach", coach).putString("guide_coach", coach).apply()
                         }
                         result.success(null)
                     }
@@ -54,7 +56,55 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        settingsChannel = MethodChannel(messenger, "liuya/settings").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "get" -> {
+                        val stored = HashMap<String, Any>()
+                        for (key in listOf("language", "coach", "voiceEnabled", "keepScreenOn", "defaultGroups", "defaultRestSeconds", "defaultSpeed")) {
+                            if (prefs.contains(key)) {
+                                stored[key] = when (key) {
+                                    "voiceEnabled", "keepScreenOn" -> prefs.getBoolean(key, false)
+                                    "defaultGroups", "defaultRestSeconds" -> prefs.getInt(key, 0)
+                                    "defaultSpeed" -> prefs.getFloat(key, 1f).toDouble()
+                                    else -> prefs.getString(key, null)
+                                }
+                            }
+                        }
+                        if (!stored.containsKey("coach")) {
+                            prefs.getString("guide_coach", null)?.let { stored["coach"] = it }
+                        }
+                        result.success(stored)
+                    }
+                    "set" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val values = call.arguments as? Map<*, *>
+                        if (values != null) {
+                            val editor = prefs.edit()
+                            for ((rawKey, value) in values) {
+                                val key = rawKey.toString()
+                                when (value) {
+                                    is String -> editor.putString(key, value)
+                                    is Boolean -> editor.putBoolean(key, value)
+                                    is Int -> editor.putInt(key, value)
+                                    is Number -> editor.putFloat(key, value.toFloat())
+                                }
+                            }
+                            if (values.containsKey("coach")) {
+                                values["coach"]?.let { editor.putString("guide_coach", it.toString()) }
+                            }
+                            editor.apply()
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
     }
+
+    private val prefs
+        get() = getPreferences(MODE_PRIVATE)
 
     override fun onResume() {
         super.onResume()
@@ -71,6 +121,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         guideChannel?.setMethodCallHandler(null)
         guideChannel = null
+        settingsChannel?.setMethodCallHandler(null)
+        settingsChannel = null
         voice?.release()
         voice = null
         super.cleanUpFlutterEngine(flutterEngine)

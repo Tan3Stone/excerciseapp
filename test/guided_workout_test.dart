@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data' show Endian;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liuya_training/catalog.dart';
@@ -297,6 +298,13 @@ void main() {
     final exercise = ExerciseCatalog.find('squat-07')!;
     var now = 0;
     await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh', 'CN'),
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      supportedLocales: const [
+        Locale('zh', 'CN'),
+        Locale('en'),
+        Locale('ja')
+      ],
       theme: trainingTheme,
       home: GuidedWorkoutPage(
         exercise: exercise,
@@ -359,6 +367,13 @@ void main() {
     addTearDown(() => log!.close());
     final exercise = ExerciseCatalog.find('push-05')!;
     await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh', 'CN'),
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      supportedLocales: const [
+        Locale('zh', 'CN'),
+        Locale('en'),
+        Locale('ja')
+      ],
       theme: trainingTheme,
       home: GuidedWorkoutPage(
           exercise: exercise, guide: guideFor(exercise)!, log: log!),
@@ -415,6 +430,13 @@ void main() {
     final exercise = ExerciseCatalog.find('push-05')!;
     var now = 0;
     await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh', 'CN'),
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      supportedLocales: const [
+        Locale('zh', 'CN'),
+        Locale('en'),
+        Locale('ja')
+      ],
       theme: trainingTheme,
       home: GuidedWorkoutPage(
         exercise: exercise,

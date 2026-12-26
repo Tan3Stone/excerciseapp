@@ -3,6 +3,7 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
 import 'catalog.dart';
+import 'l10n.dart';
 
 class GuideSettings {
   const GuideSettings({
@@ -61,13 +62,15 @@ class SetValues {
     return total != null && total! > 0 && left == null && right == null;
   }
 
-  String format(Measure measure) {
-    final unit = measure.label;
-    if (total case final value?) return '$value $unit';
+  String format(Measure measure, [L? l10n]) {
+    final l = l10n ?? const L(AppLanguage.zh);
+    if (total case final value?) return l.amount(value, measure);
     return [
-      if (left case final value?) '左 $value $unit',
-      if (right case final value?) '右 $value $unit',
-    ].join(' · ');
+      if (left case final value?)
+        '${l.leftShort} ${l.amount(value, measure)}',
+      if (right case final value?)
+        '${l.rightShort} ${l.amount(value, measure)}',
+    ].join(l.language == AppLanguage.ja ? '・' : ' · ');
   }
 
   Map<String, Object?> toRow() => {
@@ -466,6 +469,22 @@ class TrainingLog extends ChangeNotifier {
       whereArgs: [set.id],
     );
     _sets.removeWhere((entry) => entry.id == set.id);
+    _setsChanged();
+  }
+
+  int get setsCount => _sets.length;
+
+  int get sessionsCount => _sessions.values
+      .where((session) => _sets.any((set) => set.sessionId == session.id))
+      .length;
+
+  Future<void> clearAll() async {
+    await _database.transaction((txn) async {
+      await txn.delete('training_sets');
+      await txn.delete('guide_sessions');
+    });
+    _sets.clear();
+    _sessions.clear();
     _setsChanged();
   }
 

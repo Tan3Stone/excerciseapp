@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'catalog.dart';
+import 'l10n.dart';
 import 'theme.dart';
 import 'training_log.dart';
 
@@ -68,18 +69,19 @@ class _RecordEditorState extends State<_RecordEditor> {
   }
 
   Future<void> _confirmRemove() async {
+    final l = L.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除这组记录？'),
+        title: Text(l.deleteConfirm),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(l.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
+            child: Text(l.delete),
           ),
         ],
       ),
@@ -103,7 +105,7 @@ class _RecordEditorState extends State<_RecordEditor> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = '这次更改未保存，请重试。';
+          _error = L.of(context).editorSaveError;
         });
       }
     }
@@ -111,9 +113,9 @@ class _RecordEditorState extends State<_RecordEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final l = L.of(context);
     final exercise = widget.exercise;
     final editing = widget.set != null;
-    final unit = exercise.measure.label;
     return PopScope(
       canPop: !_busy,
       child: Padding(
@@ -130,41 +132,38 @@ class _RecordEditorState extends State<_RecordEditor> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    editing ? '编辑记录' : '记录一组',
+                    editing ? l.editRecord : l.recordOneSet,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 3),
-                  Text(exercise.name, style: const TextStyle(color: muted)),
+                  Text(exercise.localizedName(l),
+                      style: const TextStyle(color: muted)),
                   const SizedBox(height: 16),
                   if (exercise.perSide) ...[
                     _numberField(
                       controller: _left,
-                      label: '左侧',
-                      unit: unit,
+                      label: l.left,
+                      unit: l.unit(exercise.measure),
                       autofocus: !editing,
                       next: true,
                     ),
                     const SizedBox(height: 10),
                     _numberField(
                       controller: _right,
-                      label: '右侧',
-                      unit: unit,
+                      label: l.right,
+                      unit: l.unit(exercise.measure),
                       optional: true,
                     ),
                     const SizedBox(height: 6),
-                    const Text(
-                      '只练一侧时，另一侧留空。',
-                      style: TextStyle(color: muted, fontSize: 12),
+                    Text(
+                      l.onlyOneSide,
+                      style: const TextStyle(color: muted, fontSize: 12),
                     ),
                   ] else
                     _numberField(
                       controller: _total,
-                      label: switch (exercise.measure) {
-                        Measure.reps => '次数',
-                        Measure.seconds => '时长',
-                        Measure.steps => '步数',
-                      },
-                      unit: unit,
+                      label: l.measureFieldLabel(exercise.measure),
+                      unit: l.unit(exercise.measure),
                       autofocus: !editing,
                     ),
                   if (_error case final error?) ...[
@@ -178,12 +177,12 @@ class _RecordEditorState extends State<_RecordEditor> {
                   const SizedBox(height: 16),
                   FilledButton(
                     onPressed: _busy ? null : _save,
-                    child: Text(_busy ? '正在保存…' : '保存'),
+                    child: Text(_busy ? l.saving : l.save),
                   ),
                   if (editing)
                     TextButton(
                       onPressed: _busy ? null : _confirmRemove,
-                      child: const Text('删除这组'),
+                      child: Text(l.deleteSet),
                     ),
                 ],
               ),
@@ -211,13 +210,14 @@ class _RecordEditorState extends State<_RecordEditor> {
         maxLength: 9,
         onFieldSubmitted: next ? null : (_) => _save(),
         validator: (text) {
+          final l = L.of(context);
           final input = text?.trim() ?? '';
           if (input.isEmpty) {
             if (optional || next && _right.text.trim().isNotEmpty) return null;
-            return next ? '请填写至少一侧' : '请输入$label';
+            return next ? l.enterAtLeastOneSide : l.enterLabel(label);
           }
           final value = int.tryParse(input, radix: 10);
-          if (value == null || value <= 0) return '请输入正整数';
+          if (value == null || value <= 0) return l.positiveInteger;
           return null;
         },
         decoration: InputDecoration(

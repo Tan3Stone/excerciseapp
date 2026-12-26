@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'catalog.dart';
 import 'exercise_page.dart';
 import 'exercise_stats.dart';
+import 'l10n.dart';
 import 'theme.dart';
 import 'training_log.dart';
 
@@ -34,8 +35,9 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l = L.of(context);
     final searching = _search.text.trim().isNotEmpty;
-    final results = ExerciseCatalog.search(_search.text);
+    final results = ExerciseCatalog.search(_search.text, l: l);
 
     return ScreenWidth(
       child: ListView(
@@ -61,12 +63,12 @@ class _LibraryPageState extends State<LibraryPage> {
               setState(() {});
             },
             decoration: InputDecoration(
-              hintText: '搜索动作',
+              hintText: l.searchHint,
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: _search.text.isEmpty
                   ? null
                   : IconButton(
-                      tooltip: '清除搜索',
+                      tooltip: l.clearSearch,
                       onPressed: _clearSearch,
                       icon: const Icon(Icons.close_rounded),
                     ),
@@ -75,20 +77,19 @@ class _LibraryPageState extends State<LibraryPage> {
           const SizedBox(height: 22),
           if (searching) ...[
             Text(
-              '找到 ${results.length} 个条目',
+              l.resultsCount(results.length),
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 12),
             if (results.isEmpty)
-              const SurfaceCard(
-                child: Text('没有找到匹配的动作。试试动作名称中的一部分。'),
-              ),
+              SurfaceCard(child: Text(l.noResults)),
             for (final exercise in results) ...[
               _ExerciseRow(
                 exercise: exercise,
                 log: widget.log,
-                title: exercise.name,
-                subtitle: '${exercise.family.title} · ${exercise.kind}',
+                title: exercise.localizedName(l),
+                subtitle:
+                    '${exercise.family.localizedTitle(l)} · ${exercise.localizedKind(l)}',
                 onTap: () {
                   FocusManager.instance.primaryFocus?.unfocus();
                   openExercise(context, exercise, widget.log);
@@ -108,7 +109,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 );
               },
             ),
-            Text('动作分类', style: Theme.of(context).textTheme.titleLarge),
+            Text(l.categories, style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
             ListenableBuilder(
               listenable: widget.log,
@@ -130,6 +131,7 @@ class _LibraryCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l = L.of(context);
     final entries = ExerciseCatalog.all;
     final mainCount = entries.where((exercise) => exercise.step != null).length;
     return ClipRRect(
@@ -145,7 +147,7 @@ class _LibraryCover extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '《囚徒健身》第一卷',
+                    l.bookTitle,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: const Color(0xFFCEDDD1),
                       fontWeight: FontWeight.w600,
@@ -153,7 +155,7 @@ class _LibraryCover extends StatelessWidget {
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    '六艺十式',
+                    l.coverTitle,
                     style: theme.textTheme.headlineLarge?.copyWith(
                       color: Colors.white,
                       fontSize: 38,
@@ -165,10 +167,10 @@ class _LibraryCover extends StatelessWidget {
                     spacing: 20,
                     runSpacing: 6,
                     children: [
-                      _CoverStat(value: mainCount, label: '主线动作'),
+                      _CoverStat(value: mainCount, label: l.mainExercises),
                       _CoverStat(
                         value: entries.length - mainCount,
-                        label: '章末变式',
+                        label: l.variations,
                       ),
                     ],
                   ),
@@ -234,6 +236,7 @@ class _RecentTraining extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = L.of(context);
     final exercise = latest.exercise;
     final last = latest.sets.last;
     final theme = Theme.of(context);
@@ -247,13 +250,14 @@ class _RecentTraining extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('上次训练', style: TextStyle(color: muted)),
+                Text(l.lastTraining, style: const TextStyle(color: muted)),
                 Text(
-                  '${exercise.name} · ${exercise.kind}',
+                  '${exercise.localizedName(l)} · ${exercise.localizedKind(l)}',
                   style: theme.textTheme.titleMedium,
                 ),
                 Text(
-                  '${latest.sets.length} 组 · 最近一组 ${last.values.format(exercise.measure)}',
+                  l.recentSummary(latest.sets.length,
+                      last.values.format(exercise.measure, l)),
                   style: theme.textTheme.bodyMedium?.copyWith(color: muted),
                 ),
               ],
@@ -313,7 +317,9 @@ class _FamilyCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => SurfaceCard(
+  Widget build(BuildContext context) {
+    final l = L.of(context);
+    return SurfaceCard(
         highlighted: trained,
         padding: const EdgeInsets.all(13),
         onTap: onTap,
@@ -326,11 +332,11 @@ class _FamilyCard extends StatelessWidget {
                 FamilyIcon(family, highlighted: trained),
                 if (trained) ...[
                   const SizedBox(width: 6),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      '今日已练',
+                      l.trainedToday,
                       textAlign: TextAlign.end,
-                      style: TextStyle(
+                      style: const TextStyle(
                         color: lime,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -346,13 +352,13 @@ class _FamilyCard extends StatelessWidget {
             ),
             const SizedBox(height: 9),
             Text(
-              family.title,
+              family.localizedTitle(l),
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     color: trained ? Colors.white : ink,
                   ),
             ),
             Text(
-              family.focus,
+              family.localizedFocus(l),
               style: TextStyle(
                 fontSize: 12,
                 color: trained ? const Color(0xFFCEDDD1) : muted,
@@ -361,6 +367,7 @@ class _FamilyCard extends StatelessWidget {
           ],
         ),
       );
+  }
 }
 
 void _openFamily(
@@ -383,45 +390,46 @@ class _FamilyPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = L.of(context);
     final variants = ExerciseCatalog.variants(family);
     return DefaultTabController(
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(family.title),
+          title: Text(family.localizedTitle(l)),
           bottom: TabBar(
             tabs: [
-              const Tab(text: '十式'),
-              Tab(text: '章末变式 ${variants.length}'),
+              Tab(text: l.tenSteps),
+              Tab(text: l.variationsTab(variants.length)),
             ],
           ),
         ),
         body: TabBarView(
           children: [
             _FamilyList(
-              source: family.source,
+              source: family.localizedSource(l),
               children: [
                 for (final exercise in ExerciseCatalog.steps(family))
                   _ExerciseRow(
                     exercise: exercise,
                     log: log,
-                    title: exercise.name,
+                    title: exercise.localizedName(l),
                     step: exercise.step,
                     onTap: () => openExercise(context, exercise, log),
                   ),
               ],
             ),
             _FamilyList(
-              source: family.source,
+              source: family.localizedSource(l),
               children: [
                 for (final entry in variants)
                   _ExerciseRow(
                     exercise: entry.exercise,
                     log: log,
-                    title: entry.title,
+                    title: l.text(entry.title),
                     subtitle: entry.destination == null
                         ? null
-                        : '见第 ${entry.destination!.chapter} 章',
+                        : l.seeChapter(entry.destination!.chapter),
                     onTap: () {
                       if (entry.exercise case final exercise?) {
                         openExercise(context, exercise, log);

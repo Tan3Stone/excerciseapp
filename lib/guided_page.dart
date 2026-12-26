@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import 'catalog.dart';
 import 'guide_art.dart';
 import 'guided_controller.dart';
+import 'l10n.dart';
 import 'movement_guide.dart';
+import 'settings.dart';
 import 'theme.dart';
 import 'training_log.dart';
 
@@ -63,16 +65,23 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
   String? _startError;
 
   bool get _isHold => widget.exercise.measure == Measure.seconds;
+  AppSettings? get _prefs => SettingsScope.maybeOf(context);
+  bool get _voiceEnabled => _prefs?.voiceEnabled ?? true;
+  bool get _keepScreenOn => _prefs?.keepScreenOn ?? false;
 
   @override
   void initState() {
     super.initState();
+    final prefs = _prefs;
     final prior = widget.log.lastGuideSettings(widget.exercise);
-    _groups = TextEditingController(text: '${prior?.groups ?? 2}');
+    _groups = TextEditingController(
+        text: '${prior?.groups ?? prefs?.defaultGroups ?? 2}');
     _target =
         TextEditingController(text: '${prior?.target ?? (_isHold ? 15 : 8)}');
-    _rest = TextEditingController(text: '${prior?.restSeconds ?? 60}');
-    _speed = prior?.speed ?? 1;
+    _rest = TextEditingController(
+        text: '${prior?.restSeconds ?? prefs?.defaultRestSeconds ?? 60}');
+    _speed = prior?.speed ?? prefs?.defaultSpeed ?? 1;
+    _coach = prefs?.coach ?? GuideCoach.warm;
     WidgetsBinding.instance.addObserver(this);
     _foreground = WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
@@ -90,7 +99,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
     }
     if (!mounted || _coachSelected || _starting || _workout != null) return;
     setState(
-        () => _coach = GuideCoach.values.asNameMap()[name] ?? GuideCoach.warm);
+        () => _coach = GuideCoach.values.asNameMap()[name] ?? _coach);
     _prepareClips();
   }
 
@@ -119,6 +128,8 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
       _coach = coach;
     });
     _send('setCoach', coach.name);
+    final prefs = _prefs;
+    if (prefs != null) prefs.update(() => prefs.coach = coach);
     _prepareClips();
   }
 
@@ -131,7 +142,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
 
   void _preview() {
     if (_previewTimer != null) return _stopPreview();
-    if (!_foreground || _starting) return;
+    if (!_foreground || _starting || !_voiceEnabled) return;
     _coachSelected = true;
     var index = 0;
     void playNext() {
@@ -147,6 +158,8 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
     setState(playNext);
   }
 
+  void _awake() => _send('awake', _foreground && _keepScreenOn);
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
@@ -157,7 +170,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
     final workout = _workout;
     if (workout == null || workout.moment == GuideMoment.done) return;
     if (!_foreground) workout.pause();
-    _send('awake', _foreground);
+    _awake();
   }
 
   @override
@@ -210,7 +223,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
         settings: settings,
         milliseconds: widget.milliseconds,
         onCue: (voice) {
-          if (_foreground) _send('play', _coach.clip(voice));
+          if (_foreground && _voiceEnabled) _send('play', _coach.clip(voice));
         },
         onSilence: () => _send('stop'),
       );
@@ -219,7 +232,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
         _workout = workout;
         _starting = false;
       });
-      _send('awake', _foreground);
+      _awake();
       workout.start(startPaused: _pauseAfterWrite);
       _ticker = Timer.periodic(
           const Duration(milliseconds: 70), (_) => workout.tick());
@@ -227,7 +240,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
       if (!mounted) return;
       setState(() {
         _starting = false;
-        _startError = '未能开启跟练，请重试。';
+        _startError = L.of(context).startError;
       });
     }
   }
@@ -268,19 +281,20 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
     }
     _closing = true;
     workout.pause();
+    final l = L.of(context);
     final leave = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('结束这次跟练？'),
-        content: const Text('已确认的训练组会保留在训练记录里。'),
+        title: Text(l.leaveTitle),
+        content: Text(l.leaveContent),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('返回跟练'),
+            child: Text(l.returnToWorkout),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('结束跟练'),
+            child: Text(l.endWorkout),
           ),
         ],
       ),
@@ -291,13 +305,14 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
 
   @override
   Widget build(BuildContext context) {
+    final l = L.of(context);
     final workout = _workout;
     if (workout == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('跟练准备')),
+        appBar: AppBar(title: Text(l.setupTitle)),
         body: _buildSetup(context),
         bottomNavigationBar: _GuideActions(
-          label: _starting ? '正在准备…' : '开始',
+          label: _starting ? l.preparing : l.start,
           onAction: _starting ? null : _start,
         ),
       );
@@ -311,18 +326,18 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
         },
         child: Scaffold(
           appBar: AppBar(
-            title: Text(widget.exercise.name),
+            title: Text(widget.exercise.localizedName(l)),
             leading: BackButton(onPressed: _leave),
             actions: [
               if (workout.moment != GuideMoment.done)
                 IconButton(
                   onPressed: workout.toggleMute,
-                  tooltip: workout.muted ? '恢复语音' : '静音',
+                  tooltip: workout.muted ? l.restoreVoice : l.mute,
                   icon: Icon(
                       workout.muted
                           ? Icons.volume_off_outlined
                           : Icons.volume_up_outlined,
-                      semanticLabel: workout.muted ? '恢复语音' : '静音'),
+                      semanticLabel: workout.muted ? l.restoreVoice : l.mute),
                 ),
               const SizedBox(width: 7),
             ],
@@ -334,15 +349,18 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
     );
   }
 
-  Widget _buildSetup(BuildContext context) => ScreenWidth(
+  Widget _buildSetup(BuildContext context) {
+    final l = L.of(context);
+    return ScreenWidth(
         child: Form(
           key: _setupForm,
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
             children: [
-              Text(widget.exercise.kind, style: const TextStyle(color: muted)),
+              Text(widget.exercise.localizedKind(l),
+                  style: const TextStyle(color: muted)),
               const SizedBox(height: 5),
-              Text(widget.exercise.name,
+              Text(widget.exercise.localizedName(l),
                   style: Theme.of(context).textTheme.headlineMedium),
               const SizedBox(height: 14),
               ClipRRect(
@@ -358,15 +376,16 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
                     Row(
                       children: [
                         Expanded(
-                            child: Text('跟练语音',
+                            child: Text(l.voiceSection,
                                 style:
                                     Theme.of(context).textTheme.titleMedium)),
                         TextButton.icon(
-                          onPressed: _starting ? null : _preview,
+                          onPressed: _starting || !_voiceEnabled ? null : _preview,
                           icon: Icon(_previewTimer == null
                               ? Icons.volume_up_outlined
                               : Icons.stop_rounded),
-                          label: Text(_previewTimer == null ? '试听口令' : '停止试听'),
+                          label: Text(
+                              _previewTimer == null ? l.preview : l.stopPreview),
                         ),
                       ],
                     ),
@@ -375,13 +394,18 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
                       children: [
                         for (final coach in GuideCoach.values)
                           ChoiceChip(
-                            label: Text(coach.label),
+                            label: Text(l.text(coach.label)),
                             selected: _coach == coach,
                             onSelected:
                                 _starting ? null : (_) => _chooseCoach(coach),
                           ),
                       ],
                     ),
+                    if (!_voiceEnabled) ...[
+                      const SizedBox(height: 6),
+                      Text(l.voiceCuesSubtitle,
+                          style: const TextStyle(color: muted, fontSize: 12)),
+                    ],
                   ],
                 ),
               ),
@@ -393,17 +417,19 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(child: _SetupInput(_groups, '组数', '组', 1, 99)),
+                        Expanded(
+                            child:                           _SetupInput(
+                                _groups, l.groupsField, l.groupUnit, 1, 99)),
                         const SizedBox(width: 12),
                         Expanded(
                           child: _SetupInput(
                             _target,
                             _isHold
-                                ? '每组时长'
+                                ? l.perSetDuration
                                 : widget.exercise.perSide
-                                    ? '每侧次数'
-                                    : '每组次数',
-                            widget.exercise.measure.label,
+                                    ? l.perSideReps
+                                    : l.perSetReps,
+                            widget.exercise.measure.localizedLabel(l),
                             1,
                             _isHold ? 3600 : 999,
                           ),
@@ -411,19 +437,19 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
                       ],
                     ),
                     const SizedBox(height: 14),
-                    _SetupInput(_rest, '组间休息', '秒', 0, 3600),
+                    _SetupInput(_rest, l.restBetweenSets, l.secondsUnit, 0, 3600),
                     if (!_isHold) ...[
                       const SizedBox(height: 16),
-                      Text('跟练速度',
+                      Text(l.pace,
                           style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 5),
                       Wrap(
                         spacing: 7,
                         children: [
-                          for (final (label, speed) in const [
-                            ('慢 0.8×', 0.8),
-                            ('标准 1.0×', 1.0),
-                            ('快 1.2×', 1.2),
+                          for (final (label, speed) in [
+                            (l.slowPace, 0.8),
+                            (l.normalPace, 1.0),
+                            (l.fastPace, 1.2),
                           ])
                             ChoiceChip(
                               label: Text(label),
@@ -436,7 +462,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
                         ],
                       ),
                       Text(
-                        '每次约 ${_decimal(widget.guide.cycleSeconds / _speed)} 秒',
+                        l.cycleSeconds(widget.guide.cycleSeconds / _speed),
                         style: const TextStyle(color: muted),
                       ),
                     ],
@@ -454,8 +480,10 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
           ),
         ),
       );
+  }
 
   Widget _buildWorkout(BuildContext context, GuidedWorkout workout) {
+    final l = L.of(context);
     if (workout.moment == GuideMoment.confirm) {
       return _ConfirmGroup(
         key: ValueKey(workout.group),
@@ -470,16 +498,16 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
     final isRest = workout.moment == GuideMoment.rest;
     final swapping = workout.moment == GuideMoment.swap;
     final done = workout.moment == GuideMoment.done;
-    final String title = phase?.title ??
+    final String title = l.text(phase?.title ??
         switch (workout.moment) {
-          GuideMoment.prepare => '准备就位',
-          GuideMoment.swap => '换到右侧',
-          GuideMoment.rest => '组间休息',
-          GuideMoment.done => '跟练结束',
-          _ => '准备',
-        };
+          GuideMoment.prepare => l.preparePosition,
+          GuideMoment.swap => l.switchToRight,
+          GuideMoment.rest => l.restBetweenSets,
+          GuideMoment.done => l.workoutDone,
+          _ => l.prepareShort,
+        });
     final remaining = workout.remainingMs;
-    final groupLabel = '第 ${workout.group} / ${workout.settings.groups} 组';
+    final groupLabel = l.groupProgress(workout.group, workout.settings.groups);
     return ScreenWidth(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 9, 20, 24),
@@ -493,22 +521,25 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
                     style: const TextStyle(
                         color: muted, fontWeight: FontWeight.w700)),
                 if (swapping)
-                  Text('左侧已引导 ${workout.completedInSide} 次',
+                  Text(l.leftGuided(workout.completedInSide),
                       style: const TextStyle(color: muted))
                 else if (widget.exercise.perSide && !isRest)
-                  Text(workout.rightSide ? '右侧' : '左侧',
+                  Text(workout.rightSide ? l.rightSide : l.leftSideText,
                       style: const TextStyle(
                           color: pine, fontWeight: FontWeight.w700)),
                 if (!workout.isHoldingExercise && !isRest && !swapping)
                   Text(
-                      '已引导 ${workout.completedInSide} / ${workout.settings.target} 次',
+                      l.guidedReps(
+                          workout.completedInSide, workout.settings.target),
                       style: const TextStyle(color: muted)),
               ],
             ),
           const SizedBox(height: 12),
           _TimerPanel(
-            title: workout.paused ? '已暂停' : title,
-            subtitle: workout.paused ? title : phase?.breath.label,
+            title: workout.paused ? l.paused : title,
+            subtitle: workout.paused
+                ? title
+                : (phase == null ? null : l.text(phase.breath.label)),
             remaining: remaining,
             progress: workout.progress,
           ),
@@ -517,8 +548,8 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
             SurfaceCard(
               child: Text(
                 done
-                    ? '已保存 ${workout.confirmed} 组训练'
-                    : '下一组为第 ${workout.group + 1} 组',
+                    ? l.savedGroups(workout.confirmed)
+                    : l.nextGroup(workout.group + 1),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             )
@@ -527,7 +558,7 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
               borderRadius: BorderRadius.circular(18),
               child: Semantics(
                 image: true,
-                label: widget.guide.poses[phase?.pose ?? 0],
+                label: l.text(widget.guide.poses[phase?.pose ?? 0]),
                 child: GuidePoseView(
                   exercise: widget.exercise,
                   pose: phase?.pose ?? 0,
@@ -538,8 +569,8 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
             ),
             const SizedBox(height: 13),
             Text(
-                phase?.cue ??
-                    (swapping ? '换好支撑侧，再开始右侧。' : widget.guide.poses.first),
+                l.text(phase?.cue ??
+                    (swapping ? l.switchCue : widget.guide.poses.first)),
                 style: Theme.of(context).textTheme.bodyLarge),
           ],
         ],
@@ -547,38 +578,41 @@ class _GuidedWorkoutPageState extends State<GuidedWorkoutPage>
     );
   }
 
-  Widget? _controls(GuidedWorkout workout) => switch (workout.moment) {
-        GuideMoment.confirm => null,
-        GuideMoment.position => _GuideActions(
-            label: '已就位',
-            onAction: workout.startHold,
-            alternate: '提前结束本组',
-            onAlternate: workout.endSet,
-          ),
-        GuideMoment.exit =>
-          _GuideActions(label: '已退出姿势', onAction: workout.finishExit),
-        GuideMoment.swap => _GuideActions(
-            label: '开始右侧',
-            onAction: workout.startOtherSide,
-            alternate: '提前结束本组',
-            onAlternate: workout.endSet,
-          ),
-        GuideMoment.rest => _GuideActions(
-            label: '跳过休息',
-            onAction: workout.skipRest,
-            alternate: workout.paused ? '继续休息' : '暂停休息',
-            onAlternate: workout.paused ? workout.resume : workout.pause,
-          ),
-        GuideMoment.done => _GuideActions(label: '完成', onAction: _leave),
-        _ => _GuideActions(
-            label: workout.paused ? '继续' : '暂停',
-            onAction: workout.paused ? workout.resume : workout.pause,
-            alternate: workout.canSwitchEarly ? '提前换侧' : '提前结束本组',
-            onAlternate: workout.canSwitchEarly
-                ? workout.finishLeftSide
-                : workout.endSet,
-          ),
-      };
+  Widget? _controls(GuidedWorkout workout) {
+    final l = L.of(context);
+    return switch (workout.moment) {
+      GuideMoment.confirm => null,
+      GuideMoment.position => _GuideActions(
+          label: l.readyButton,
+          onAction: workout.startHold,
+          alternate: l.endSetEarly,
+          onAlternate: workout.endSet,
+        ),
+      GuideMoment.exit =>
+        _GuideActions(label: l.exitedPose, onAction: workout.finishExit),
+      GuideMoment.swap => _GuideActions(
+          label: l.startRight,
+          onAction: workout.startOtherSide,
+          alternate: l.endSetEarly,
+          onAlternate: workout.endSet,
+        ),
+      GuideMoment.rest => _GuideActions(
+          label: l.skipRest,
+          onAction: workout.skipRest,
+          alternate: workout.paused ? l.resumeRest : l.pauseRest,
+          onAlternate: workout.paused ? workout.resume : workout.pause,
+        ),
+      GuideMoment.done => _GuideActions(label: l.doneButton, onAction: _leave),
+      _ => _GuideActions(
+          label: workout.paused ? l.resume : l.pause,
+          onAction: workout.paused ? workout.resume : workout.pause,
+          alternate: workout.canSwitchEarly ? l.switchSideEarly : l.endSetEarly,
+          onAlternate: workout.canSwitchEarly
+              ? workout.finishLeftSide
+              : workout.endSet,
+        ),
+    };
+  }
 }
 
 class _SetupInput extends StatelessWidget {
@@ -603,7 +637,7 @@ class _SetupInput extends StatelessWidget {
         validator: (input) {
           final value = int.tryParse(input ?? '');
           if (value == null || value < minimum || value > maximum) {
-            return '输入 $minimum–$maximum';
+            return L.of(context).inputRange(minimum, maximum);
           }
           return null;
         },
@@ -650,7 +684,7 @@ class _TimerPanel extends StatelessWidget {
                   ),
                   if (remaining case final ms?)
                     Text(
-                      '${ms <= 3000 ? (ms / 100).ceil() / 10 : (ms / 1000).ceil()} 秒',
+                      L.of(context).remaining(ms),
                       style: const TextStyle(
                         color: lime,
                         fontSize: 24,
@@ -726,38 +760,42 @@ class _ConfirmGroupState extends State<_ConfirmGroup> {
         ? SetValues.sides(left: positive(_left), right: positive(_right))
         : SetValues.single(positive(_quantity) ?? 0);
     if (!skip && !values.fits(widget.exercise)) {
-      setState(() => _error = '请填写完成量，或跳过本组。');
+      setState(() => _error = L.of(context).confirmError);
       return;
     }
     try {
       await widget.onConfirm(skip ? null : values);
     } catch (_) {
-      if (mounted) setState(() => _error = '未能保存本组，请重试。');
+      if (mounted) setState(() => _error = L.of(context).saveError);
     }
   }
 
   @override
-  Widget build(BuildContext context) => ScreenWidth(
+  Widget build(BuildContext context) {
+    final l = L.of(context);
+    return ScreenWidth(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           children: [
-            Text('第 ${widget.group} 组', style: const TextStyle(color: muted)),
+            Text(l.setLabel(widget.group),
+                style: const TextStyle(color: muted)),
             const SizedBox(height: 4),
-            Text('实际完成', style: Theme.of(context).textTheme.headlineMedium),
+            Text(l.actualCompleted,
+                style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 16),
             SurfaceCard(
               child: Column(
                 children: [
                   if (widget.exercise.perSide) ...[
-                    _input(_left, '左侧'),
+                    _input(_left, l.left),
                     const SizedBox(height: 12),
-                    _input(_right, '右侧'),
+                    _input(_right, l.right),
                   ] else
                     _input(
                         _quantity,
                         widget.exercise.measure == Measure.seconds
-                            ? '保持时长'
-                            : '完成次数'),
+                            ? l.holdDuration
+                            : l.completedReps),
                   if (_error case final error?)
                     Padding(
                       padding: const EdgeInsets.only(top: 9),
@@ -771,15 +809,16 @@ class _ConfirmGroupState extends State<_ConfirmGroup> {
             const SizedBox(height: 19),
             FilledButton(
               onPressed: widget.saving ? null : _save,
-              child: Text(widget.saving ? '正在保存…' : '确认本组'),
+              child: Text(widget.saving ? l.saving : l.confirmSet),
             ),
             TextButton(
               onPressed: widget.saving ? null : () => _save(skip: true),
-              child: const Text('跳过本组'),
+              child: Text(l.skipSet),
             ),
           ],
         ),
       );
+  }
 
   Widget _input(TextEditingController controller, String label) => TextField(
         enabled: !widget.saving,
@@ -789,7 +828,7 @@ class _ConfirmGroupState extends State<_ConfirmGroup> {
         maxLength: 4,
         decoration: InputDecoration(
           labelText: label,
-          suffixText: widget.exercise.measure.label,
+          suffixText: widget.exercise.measure.localizedLabel(L.of(context)),
           counterText: '',
         ),
       );
@@ -840,6 +879,3 @@ class _GuideActions extends StatelessWidget {
         ),
       );
 }
-
-String _decimal(double value) =>
-    value.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');

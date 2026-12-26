@@ -5,7 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'history_page.dart';
+import 'l10n.dart';
 import 'library_page.dart';
+import 'settings.dart';
+import 'settings_page.dart';
 import 'theme.dart';
 import 'training_log.dart';
 
@@ -15,20 +18,50 @@ void main() {
   runApp(const TrainingApp());
 }
 
-class TrainingApp extends StatelessWidget {
-  const TrainingApp({super.key, this.openLog = TrainingLog.open});
+class TrainingApp extends StatefulWidget {
+  const TrainingApp({
+    super.key,
+    this.openLog = TrainingLog.open,
+    this.settings,
+  });
 
   final Future<TrainingLog> Function() openLog;
+  final AppSettings? settings;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: '六艺训练',
-        debugShowCheckedModeBanner: false,
-        theme: trainingTheme,
-        locale: const Locale('zh', 'CN'),
-        supportedLocales: const [Locale('zh', 'CN')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: _Startup(openLog: openLog),
+  State<TrainingApp> createState() => _TrainingAppState();
+}
+
+class _TrainingAppState extends State<TrainingApp> {
+  late final AppSettings _settings = widget.settings ?? AppSettings();
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_settings.load());
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: _settings,
+        builder: (context, _) => SettingsScope(
+          settings: _settings,
+          child: MaterialApp(
+            title: L(
+              languageOf(
+                _settings.language == AppLanguage.system
+                    ? WidgetsBinding.instance.platformDispatcher.locale
+                    : localeFor(_settings.language),
+              ),
+            ).appTitle,
+            debugShowCheckedModeBanner: false,
+            theme: trainingTheme,
+            locale: localeFor(_settings.language),
+            supportedLocales: supportedLocales,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: _Startup(openLog: widget.openLog),
+          ),
+        ),
       );
 }
 
@@ -71,21 +104,22 @@ class _StartupState extends State<_Startup> {
   Widget build(BuildContext context) => FutureBuilder<TrainingLog>(
         future: _opening,
         builder: (context, snapshot) {
+          final l = L.of(context);
           if (snapshot.hasData) return _Home(log: snapshot.requireData);
           if (snapshot.hasError) {
             return Scaffold(
-              appBar: AppBar(title: const Text('六艺训练')),
+              appBar: AppBar(title: Text(l.appTitle)),
               body: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('暂时无法打开训练记录'),
+                      Text(l.cannotOpenLog),
                       const SizedBox(height: 16),
                       FilledButton(
                         onPressed: () => setState(() => _opening = _open()),
-                        child: const Text('重试'),
+                        child: Text(l.retry),
                       ),
                     ],
                   ),
@@ -93,9 +127,9 @@ class _StartupState extends State<_Startup> {
               ),
             );
           }
-          return const Scaffold(
+          return Scaffold(
             body: Center(
-              child: CircularProgressIndicator(semanticsLabel: '正在打开动作库'),
+              child: CircularProgressIndicator(semanticsLabel: l.openingLibrary),
             ),
           );
         },
@@ -150,39 +184,27 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final l = L.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: _page == 0
-            ? const Row(
-                children: [
-                  BrandMark(),
-                  SizedBox(width: 10),
-                  Text('六艺训练'),
-                ],
-              )
-            : const Text('训练记录'),
+        title: switch (_page) {
+          0 => Row(
+              children: [
+                const BrandMark(),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(l.appTitle, overflow: TextOverflow.ellipsis),
+                ),
+              ],
+            ),
+          1 => Text(l.navHistory),
+          _ => Text(l.navSettings),
+        },
         actions: _page == 0
             ? [
                 IconButton(
-                  tooltip: '关于本书',
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: const Text('《囚徒健身》第一卷'),
-                      content: const Text(
-                        '保罗·威德 著 · 谷红岩 译\n'
-                        '北京科学技术出版社\n'
-                        'ISBN 9787530467558\n\n'
-                        '六艺十式及章末变式参照第一卷第 5 至 10 章。训练记录保存在本机。',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: const Text('关闭'),
-                        ),
-                      ],
-                    ),
-                  ),
+                  tooltip: l.aboutBook,
+                  onPressed: () => showAboutBook(context),
                   icon: const Icon(Icons.info_outline_rounded),
                 ),
                 const SizedBox(width: 8),
@@ -194,6 +216,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
         children: [
           LibraryPage(log: widget.log, today: _today),
           HistoryPage(log: widget.log, today: _today),
+          SettingsPage(log: widget.log),
         ],
       ),
       bottomNavigationBar: NavigationBar(
@@ -202,14 +225,18 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
           FocusManager.instance.primaryFocus?.unfocus();
           setState(() => _page = page);
         },
-        destinations: const [
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.grid_view_rounded),
-            label: '动作库',
+            icon: const Icon(Icons.grid_view_rounded),
+            label: l.navLibrary,
           ),
           NavigationDestination(
-            icon: Icon(Icons.history_rounded),
-            label: '训练记录',
+            icon: const Icon(Icons.history_rounded),
+            label: l.navHistory,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.settings_outlined),
+            label: l.navSettings,
           ),
         ],
       ),

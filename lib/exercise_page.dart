@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'catalog.dart';
 import 'exercise_stats.dart';
 import 'guide_art.dart';
+import 'l10n.dart';
 import 'guided_page.dart';
 import 'movement_guide.dart';
 import 'record_editor.dart';
@@ -26,20 +27,23 @@ class _ExercisePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l = L.of(context);
     final guide = guideFor(exercise);
-    final captions = guide?.poses ?? GuidePoseView.variantCaptionsFor(exercise);
+    final captions = (guide?.poses ?? GuidePoseView.variantCaptionsFor(exercise))
+        .map(l.text)
+        .toList();
     return Scaffold(
-      appBar: AppBar(title: Text(exercise.family.title)),
+      appBar: AppBar(title: Text(exercise.family.localizedTitle(l))),
       body: ScreenWidth(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
           children: [
             Text(
-              '${exercise.source} · ${exercise.kind}',
+              '${exercise.localizedSource(l)} · ${exercise.localizedKind(l)}',
               style: const TextStyle(color: muted),
             ),
             const SizedBox(height: 5),
-            Text(exercise.name, style: theme.textTheme.headlineLarge),
+            Text(exercise.localizedName(l), style: theme.textTheme.headlineLarge),
             const SizedBox(height: 12),
             ListenableBuilder(
               listenable: log,
@@ -63,24 +67,24 @@ class _ExercisePage extends StatelessWidget {
                 children: [
                   _DetailLine(
                     icon: Icons.place_outlined,
-                    label: '器材',
-                    value: exercise.equipment,
+                    label: l.equipment,
+                    value: exercise.localizedEquipment(l),
                   ),
                   const SizedBox(height: 12),
                   _DetailLine(
                     icon: Icons.straighten_rounded,
-                    label: '记录',
+                    label: l.logging,
                     value: exercise.perSide
-                        ? '左右侧分别记${exercise.measure.label}数'
-                        : '每组按${exercise.measure.label}记录',
+                        ? l.recordPerSide(exercise.measure.localizedLabel(l))
+                        : l.recordPerSet(exercise.measure.localizedLabel(l)),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 20),
-            Text('动作要点', style: theme.textTheme.titleLarge),
+            Text(l.keyPoints, style: theme.textTheme.titleLarge),
             const SizedBox(height: 7),
-            Text(exercise.cue, style: theme.textTheme.bodyLarge),
+            Text(exercise.localizedCue(l), style: theme.textTheme.bodyLarge),
             const SizedBox(height: 22),
             ListenableBuilder(
               listenable: log,
@@ -110,7 +114,7 @@ class _ExercisePage extends StatelessWidget {
                             showRecordEditor(context, exercise, log),
                         style: OutlinedButton.styleFrom(
                             minimumSize: const Size(48, 52)),
-                        child: const Text('手动记录', textAlign: TextAlign.center),
+                        child: Text(l.manualRecord, textAlign: TextAlign.center),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -123,7 +127,7 @@ class _ExercisePage extends StatelessWidget {
                       icon: Icon(guide == null
                           ? Icons.add_rounded
                           : Icons.play_arrow_rounded),
-                      label: Text(guide == null ? '记录一组' : '开始跟练'),
+                      label: Text(guide == null ? l.recordOneSet : l.startGuided),
                     ),
                   ),
                 ],
@@ -195,6 +199,7 @@ class _PosePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final type = Theme.of(context).textTheme;
+    final l = L.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -203,16 +208,16 @@ class _PosePreview extends StatelessWidget {
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text('动作分解', style: type.titleLarge),
+            Text(l.poseBreakdown, style: type.titleLarge),
             Text.rich(
-              const TextSpan(
+              TextSpan(
                 children: [
-                  WidgetSpan(
+                  const WidgetSpan(
                     alignment: PlaceholderAlignment.middle,
                     child:
                         Icon(Icons.circle, size: 8, color: Color(0xFFB2473C)),
                   ),
-                  TextSpan(text: '  红色标示发力重点'),
+                  TextSpan(text: '  ${l.redHighlight}'),
                 ],
               ),
               style: type.bodySmall?.copyWith(color: muted),
@@ -279,7 +284,7 @@ class _PosePreview extends StatelessWidget {
                   children: [
                     Expanded(child: Text(caption)),
                     IconButton(
-                      tooltip: '关闭图例',
+                      tooltip: L.of(context).closeDiagram,
                       onPressed: () => Navigator.of(context).pop(),
                       icon: const Icon(Icons.close),
                     ),
@@ -303,6 +308,7 @@ class _GuideRhythm extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final type = Theme.of(context).textTheme;
+    final l = L.of(context);
     return SurfaceCard(
       padding: const EdgeInsets.fromLTRB(13, 12, 13, 8),
       child: Column(
@@ -310,8 +316,8 @@ class _GuideRhythm extends StatelessWidget {
         children: [
           Text(
             exercise.measure == Measure.seconds
-                ? '保持与退出'
-                : '标准节奏 · ${guide.cycleSeconds} 秒／次',
+                ? l.holdAndExit
+                : l.standardRhythm(guide.cycleSeconds),
             style: type.titleMedium,
           ),
           for (final phase in guide.phases)
@@ -320,11 +326,13 @@ class _GuideRhythm extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: Text(phase.title, style: type.bodyMedium)),
+                  Expanded(
+                      child: Text(l.text(phase.title), style: type.bodyMedium)),
                   Text(
                     phase.seconds == 0
-                        ? phase.breath.label
-                        : '${phase.breath.label} · ${phase.seconds} 秒',
+                        ? l.text(phase.breath.label)
+                        : l.phaseSeconds(
+                            l.text(phase.breath.label), phase.seconds),
                     style: type.bodyMedium?.copyWith(color: muted),
                   ),
                 ],
@@ -343,20 +351,22 @@ class _ExerciseRecent extends StatelessWidget {
   final List<TrainingSet> sets;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) {
+    final l = L.of(context);
+    return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('最近训练', style: Theme.of(context).textTheme.titleLarge),
+          Text(l.recentTraining, style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 9),
           if (sets.isEmpty)
-            const Text('还没有记录', style: TextStyle(color: muted))
+            Text(l.noRecords, style: const TextStyle(color: muted))
           else
             SurfaceCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    dayLabel(sets.first.day),
+                    l.dayLabel(sets.first.day),
                     style: const TextStyle(color: muted),
                   ),
                   const SizedBox(height: 8),
@@ -372,7 +382,8 @@ class _ExerciseRecent extends StatelessWidget {
                           ),
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-                            child: Text(set.values.format(exercise.measure)),
+                            child:
+                                Text(set.values.format(exercise.measure, l)),
                           ),
                         ),
                     ],
@@ -382,4 +393,5 @@ class _ExerciseRecent extends StatelessWidget {
             ),
         ],
       );
+  }
 }
