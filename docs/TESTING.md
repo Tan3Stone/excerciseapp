@@ -45,7 +45,8 @@ flutter test
 ## 1.3.3 验证记录
 
 - 版本 `1.3.3+9` 的静态分析和 29 项 Flutter 测试通过。新增测试覆盖三语内容字典完整性、语言切换、音色与提示开关、清空训练记录和本地化搜索。
-- 尚未完成真机与 Android 安装包验证。
+- release APK 构建成功，签名证书 SHA-256 与 1.3.2 一致（`fbc95c022ed4f2b35b2a23ed72c9d17aaad425584dab7d8edfce1a6670229dda`）。安装包 `release/liuyi-training-1.3.3.apk` 的 SHA-256 为 `c32580e2513cb13e9dbbb79039d7bba9f198054c45d5d6aaa7875275300db63e`。
+- 尚未在真机覆盖安装验证。
 
 ## 1.3.2 验证记录
 

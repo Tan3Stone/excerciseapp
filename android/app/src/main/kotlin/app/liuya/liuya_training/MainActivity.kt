@@ -60,7 +60,7 @@ class MainActivity : FlutterActivity() {
             setMethodCallHandler { call, result ->
                 when (call.method) {
                     "get" -> {
-                        val stored = HashMap<String, Any>()
+                        val stored = HashMap<String, Any?>()
                         for (key in listOf("language", "coach", "voiceEnabled", "keepScreenOn", "defaultGroups", "defaultRestSeconds", "defaultSpeed")) {
                             if (prefs.contains(key)) {
                                 stored[key] = when (key) {
