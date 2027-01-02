@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'l10n.dart';
 import 'theme.dart';
 import 'training_log.dart';
 
@@ -37,7 +36,6 @@ class TrainingHeatmap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l = L.of(context);
     final start =
         year == null ? DateUtils.addDaysToDate(today, -364) : DateTime(year!);
     final end =
@@ -66,23 +64,23 @@ class TrainingHeatmap extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 8,
             children: [
-              Text(l.trainingDays(counts.length, total),
+              Text('训练 ${counts.length} 天 · $total 组',
                   style: Theme.of(context).textTheme.titleMedium),
               PopupMenuButton<int>(
-                tooltip: l.selectYear,
+                tooltip: '选择统计年份',
                 initialValue: year ?? 0,
                 onSelected: (value) => onYearChanged(value == 0 ? null : value),
                 itemBuilder: (context) => [
-                  PopupMenuItem(value: 0, child: Text(l.pastYear)),
+                  const PopupMenuItem(value: 0, child: Text('近一年')),
                   for (final y in years)
-                    PopupMenuItem(value: y, child: Text(l.yearItem(y))),
+                    PopupMenuItem(value: y, child: Text('$y 年')),
                 ],
                 child: SizedBox(
                   height: 44,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(year == null ? l.pastYear : l.yearItem(year!),
+                      Text(year == null ? '近一年' : '$year 年',
                           style: const TextStyle(
                               color: pine, fontWeight: FontWeight.w600)),
                       const Icon(Icons.expand_more_rounded,
@@ -110,20 +108,20 @@ class TrainingHeatmap extends StatelessWidget {
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text(l.dayGroups(l.dayLabel(date), counts[date] ?? 0),
+                Text('${dayLabel(date)} · ${counts[date] ?? 0} 组',
                     style: const TextStyle(
                         color: pine, fontWeight: FontWeight.w600)),
                 TextButton(
                   onPressed: () => onSelected(null),
-                  child: Text(l.allDates),
+                  child: const Text('全部日期'),
                 ),
               ],
             ),
           ] else ...[
             const SizedBox(height: 10),
-            Text(
-              l.heatmapHint,
-              style: const TextStyle(color: muted, fontSize: 12),
+            const Text(
+              '左右滑动看更多，点方格看当天记录',
+              style: TextStyle(color: muted, fontSize: 12),
             ),
           ],
         ],
@@ -155,7 +153,7 @@ class _WeekGrid extends StatelessWidget {
       );
 
   Widget _grid(BuildContext context, double width) {
-    final labels = L.of(context).weekdays;
+    const labels = ['一', '', '三', '', '五', '', '日'];
     final scale = MediaQuery.textScalerOf(context);
     final labelWidth = scale.scale(12) + 7;
     final available = width - labelWidth;
@@ -215,14 +213,12 @@ class _WeekGrid extends StatelessWidget {
                                     ? Alignment.centerRight
                                     : Alignment.centerLeft,
                                 maxWidth: 3 * pitch,
-                                child: Text(L.of(context).monthLabel(first.month),
-                                    maxLines: 1),
+                                child: Text('${first.month}月', maxLines: 1),
                               )
                             : null,
                       ),
                       for (var row = 0; row < 7; row++)
-                        _cell(
-                            context, DateUtils.addDaysToDate(monday, row), pitch),
+                        _cell(DateUtils.addDaysToDate(monday, row), pitch),
                     ],
                   );
                 },
@@ -234,18 +230,17 @@ class _WeekGrid extends StatelessWidget {
     );
   }
 
-  Widget _cell(BuildContext context, DateTime date, double pitch) {
+  Widget _cell(DateTime date, double pitch) {
     if (date.isBefore(start) || date.isAfter(end)) {
       return SizedBox.square(dimension: pitch);
     }
-    final l = L.of(context);
     final groups = counts[date] ?? 0;
     final active = date == selected;
     return Semantics(
       container: true,
       button: true,
       selected: active,
-      label: l.cellLabel(l.dayLabel(date), groups),
+      label: '${dayLabel(date)}，$groups 组',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => onSelected(date),
@@ -286,7 +281,7 @@ class _Legend extends StatelessWidget {
           spacing: 9,
           runSpacing: 4,
           children: [
-            Text(L.of(context).dailySets),
+            const Text('每日组数'),
             for (final (_, label, color) in _levels)
               Row(
                 mainAxisSize: MainAxisSize.min,

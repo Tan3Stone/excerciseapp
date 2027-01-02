@@ -1,5 +1,3 @@
-import 'l10n.dart';
-
 part 'catalog_content.dart';
 
 enum ExerciseFamily {
@@ -18,10 +16,6 @@ enum ExerciseFamily {
   final int chapter;
 
   String get source => '第一卷 · 第 $chapter 章';
-
-  String localizedSource(L l) => l.sourceChapter(chapter);
-  String localizedTitle(L l) => l.text(title);
-  String localizedFocus(L l) => l.text(focus);
 }
 
 enum Measure {
@@ -32,8 +26,6 @@ enum Measure {
   const Measure(this.label);
 
   final String label;
-
-  String localizedLabel(L l) => l.unit(this);
 }
 
 class Exercise {
@@ -81,21 +73,6 @@ class Exercise {
         : '${family.chapter}、${other.chapter}';
     return '第一卷 · 第 $chapters 章';
   }
-
-  String localizedSource(L l) {
-    final other = alsoIn;
-    final chapters = other == null
-        ? '${family.chapter}'
-        : '${family.chapter}、${other.chapter}';
-    return l.sourceChapters(chapters);
-  }
-
-  String localizedKind(L l) =>
-      step == null ? l.variationKind : l.stepKind(step!);
-
-  String localizedName(L l) => l.text(name);
-  String localizedEquipment(L l) => l.text(equipment);
-  String localizedCue(L l) => l.text(cue);
 }
 
 class VariantEntry {
@@ -145,12 +122,9 @@ class ExerciseCatalog {
 
   static Exercise? find(String id) => _byId[id];
 
-  static List<Exercise> search(String input, {L? l}) {
-    final query = input.trim().toLowerCase();
+  static List<Exercise> search(String input) {
+    final query = input.trim();
     if (query.isEmpty) return const [];
-    return all
-        .where((exercise) => [exercise.name, if (l != null) l.text(exercise.name)]
-            .any((name) => name.toLowerCase().contains(query)))
-        .toList();
+    return all.where((exercise) => exercise.name.contains(query)).toList();
   }
 }

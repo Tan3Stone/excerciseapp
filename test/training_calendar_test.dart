@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liuya_training/catalog.dart';
 import 'package:liuya_training/history_page.dart';
@@ -31,13 +30,6 @@ void main() {
   }
 
   Widget view(Widget content) => MaterialApp(
-        locale: const Locale('zh', 'CN'),
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        supportedLocales: const [
-          Locale('zh', 'CN'),
-          Locale('en'),
-          Locale('ja')
-        ],
         theme: trainingTheme,
         home: Scaffold(body: content),
       );
@@ -73,7 +65,7 @@ void main() {
     await tester.tap(find.text('举腿'));
     await tester.pumpAndSettle();
     expect(find.text('平卧直举腿'), findsOneWidget);
-    await tester.tap(find.byType(BackButton));
+    await tester.pageBack();
     await tester.pumpAndSettle();
 
     await tester.pumpWidget(library(DateUtils.addDaysToDate(today, 1)));

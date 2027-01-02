@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import 'catalog.dart';
-import 'l10n.dart';
 import 'theme.dart';
 import 'training_log.dart';
+
+String _sideTotals(ExerciseStats stats, String unit) =>
+    '左 ${stats.left} $unit · 右 ${stats.right} $unit';
 
 class ExerciseSummary extends StatelessWidget {
   const ExerciseSummary({
@@ -19,21 +21,21 @@ class ExerciseSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l = L.of(context);
+    final unit = exercise.measure.label;
     if (stats.sessions == 0) {
-      return Text(exercise.perSide ? l.notTrainedSplit : l.notTrained,
+      return Text(exercise.perSide ? '未训练 · 分左右记录' : '未训练',
           style: const TextStyle(color: muted, fontSize: 13));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          l.trainedSummary(stats.sessions, stats.groups, stats.amount, exercise.measure),
+          '练过 ${stats.sessions} 次 · ${stats.groups} 组 · 共 ${stats.amount} $unit',
           style: const TextStyle(
               color: pine, fontSize: 13, fontWeight: FontWeight.w600),
         ),
         if (showSides && exercise.perSide)
-          Text(l.sideTotals(stats.left, stats.right, exercise.measure),
+          Text(_sideTotals(stats, unit),
               style: const TextStyle(color: muted, fontSize: 13)),
       ],
     );
@@ -49,7 +51,12 @@ class ExerciseTotals extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l = L.of(context);
+    final unit = exercise.measure.label;
+    final label = switch (exercise.measure) {
+      Measure.reps => '动作次数',
+      Measure.seconds => '累计时长',
+      Measure.steps => '累计步数',
+    };
     return DecoratedBox(
       decoration:
           BoxDecoration(color: mist, borderRadius: BorderRadius.circular(16)),
@@ -61,10 +68,9 @@ class ExerciseTotals extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 for (final (title, value) in [
-                  (l.sessionsStat, '${stats.sessions} ${l.sessionUnit}'),
-                  (l.groupsStat, l.groups(stats.groups)),
-                  (l.totalMeasureLabel(exercise.measure),
-                      l.amount(stats.amount, exercise.measure)),
+                  ('训练次数', '${stats.sessions} 次'),
+                  ('完成组数', '${stats.groups} 组'),
+                  (label, '${stats.amount} $unit'),
                 ])
                   Expanded(
                     child: Column(
@@ -88,7 +94,7 @@ class ExerciseTotals extends StatelessWidget {
             ),
             if (exercise.perSide) ...[
               const Divider(height: 18),
-              Text(l.sideTotals(stats.left, stats.right, exercise.measure),
+              Text(_sideTotals(stats, unit),
                   style: const TextStyle(color: pine)),
             ],
           ],

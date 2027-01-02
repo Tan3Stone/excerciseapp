@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'catalog.dart';
 import 'exercise_page.dart';
 import 'exercise_stats.dart';
-import 'l10n.dart';
 import 'record_editor.dart';
 import 'theme.dart';
 import 'training_heatmap.dart';
@@ -16,27 +15,24 @@ class HistoryPage extends StatelessWidget {
   final DateTime today;
 
   @override
-  Widget build(BuildContext context) {
-    final l = L.of(context);
-    return ScreenWidth(
-      child: DefaultTabController(
-        length: 2,
-        child: Column(
-          children: [
-            TabBar(tabs: [Tab(text: l.tabByDate), Tab(text: l.tabByExercise)]),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  _ByDate(log: log, today: today),
-                  _ByExercise(log: log),
-                ],
+  Widget build(BuildContext context) => ScreenWidth(
+        child: DefaultTabController(
+          length: 2,
+          child: Column(
+            children: [
+              const TabBar(tabs: [Tab(text: '按日期'), Tab(text: '按动作')]),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    _ByDate(log: log, today: today),
+                    _ByExercise(log: log),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-    );
-  }
+      );
 }
 
 class _ByExercise extends StatelessWidget {
@@ -47,7 +43,6 @@ class _ByExercise extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: log,
         builder: (context, _) {
-          final l = L.of(context);
           final all = ExerciseCatalog.all;
           final trained =
               all.where((e) => log.statsFor(e).sessions > 0).toList()
@@ -69,12 +64,12 @@ class _ByExercise extends StatelessWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(l.practicedCount(trained.length, all.length),
+                    Text('已练 ${trained.length} / ${all.length} 个动作',
                         style: Theme.of(context).textTheme.titleLarge),
                     const SizedBox(height: 6),
-                    Text(
-                      l.statsNote,
-                      style: const TextStyle(color: muted, fontSize: 13),
+                    const Text(
+                      '每次跟练至少确认一组才计入。同一动作当天手动记录的多组合计为一次训练。',
+                      style: TextStyle(color: muted, fontSize: 13),
                     ),
                   ],
                 );
@@ -90,7 +85,7 @@ class _ByExercise extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(exercise.localizedName(l),
+                          Text(exercise.name,
                               style: Theme.of(context).textTheme.titleMedium),
                           const SizedBox(height: 3),
                           ExerciseSummary(
@@ -142,7 +137,6 @@ class _ByDateState extends State<_ByDate> with AutomaticKeepAliveClientMixin {
     return ListenableBuilder(
       listenable: widget.log,
       builder: (context, _) {
-        final l = L.of(context);
         final history = widget.log.history;
         final days = history.where((day) {
           if (_selected != null) return day.date == _selected;
@@ -174,10 +168,10 @@ class _ByDateState extends State<_ByDate> with AutomaticKeepAliveClientMixin {
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Text(
                   _selected != null
-                      ? l.noRecordsDay
+                      ? '这一天没有训练记录'
                       : _year != null
-                          ? l.noRecordsYear
-                          : l.noRecordsYet,
+                          ? '这一年没有训练记录'
+                          : '还没有训练记录\n在动作详情里记录第一组。',
                   style: const TextStyle(color: muted),
                   textAlign: TextAlign.center,
                 ),
@@ -207,74 +201,66 @@ class _HistoryDay extends StatelessWidget {
   final bool showDate;
 
   @override
-  Widget build(BuildContext context) {
-    final l = L.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (showDate)
-          Text(
-            l.dayGroups(l.dayLabel(day.date), day.groups),
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-        for (final item in day.exercises)
-          Padding(
-            padding: const EdgeInsets.only(top: 9),
-            child: SurfaceCard(
-              onTap: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(
-                  builder: (context) => _DayExercisePage(
-                    exercise: item.exercise,
-                    date: day.date,
-                    log: log,
-                    session: item.session,
-                  ),
-                ),
-              ),
-              child: Row(
-                children: [
-                  FamilyIcon(item.exercise.family),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.exercise.localizedName(l),
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        Text(
-                          item.session == null
-                              ? '${item.exercise.localizedKind(l)} · ${l.groups(item.sets.length)}'
-                              : l.guidedGroups(
-                                  item.sets.length,
-                                  item.session!.settings.groups,
-                                ),
-                          style: const TextStyle(color: muted),
-                        ),
-                        if (item.session case final session?)
-                          Text(
-                            l.actualPrefix(
-                              '${l.goal(session, item.exercise)} · ${l.actual(item.sets, item.exercise)}',
-                            ),
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: muted),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                      ],
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (showDate)
+            Text(
+              '${dayLabel(day.date)} · ${day.groups} 组',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          for (final item in day.exercises)
+            Padding(
+              padding: const EdgeInsets.only(top: 9),
+              child: SurfaceCard(
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (context) => _DayExercisePage(
+                      exercise: item.exercise,
+                      date: day.date,
+                      log: log,
+                      session: item.session,
                     ),
                   ),
-                  const Icon(Icons.chevron_right_rounded, color: muted),
-                ],
+                ),
+                child: Row(
+                  children: [
+                    FamilyIcon(item.exercise.family),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.exercise.name,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(
+                            item.session == null
+                                ? '${item.exercise.kind} · ${item.sets.length} 组'
+                                : '跟练 · ${item.sets.length} / ${item.session!.settings.groups} 组',
+                            style: const TextStyle(color: muted),
+                          ),
+                          if (item.session case final session?)
+                            Text(
+                              '${_goal(session, item.exercise)} · 实际 ${_actual(item.sets, item.exercise)}',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: muted),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right_rounded, color: muted),
+                  ],
+                ),
               ),
             ),
-          ),
-      ],
-    );
-  }
+        ],
+      );
 }
 
 class _DayExercisePage extends StatelessWidget {
@@ -291,11 +277,8 @@ class _DayExercisePage extends StatelessWidget {
   final GuideSession? session;
 
   @override
-  Widget build(BuildContext context) {
-    final l = L.of(context);
-    return Scaffold(
-        appBar: AppBar(
-            title: Text(session == null ? l.singleSetRecord : l.guidedRecord)),
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(session == null ? '单组记录' : '跟练记录')),
         body: ScreenWidth(
           child: ListenableBuilder(
             listenable: log,
@@ -304,10 +287,10 @@ class _DayExercisePage extends StatelessWidget {
               return ListView(
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
                 children: [
-                  Text(l.dayLabel(date), style: const TextStyle(color: muted)),
+                  Text(dayLabel(date), style: const TextStyle(color: muted)),
                   const SizedBox(height: 5),
                   Text(
-                    exercise.localizedName(l),
+                    exercise.name,
                     style: Theme.of(context).textTheme.headlineLarge,
                   ),
                   if (session case final run?) ...[
@@ -317,23 +300,19 @@ class _DayExercisePage extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            l.goalAndGroups(
-                                l.goal(run, exercise), run.settings.groups),
+                            '${_goal(run, exercise)} · ${run.settings.groups} 组',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           const SizedBox(height: 5),
                           Text(
                             exercise.measure == Measure.seconds
-                                ? l.holdRest(
-                                    l.seconds(run.settings.restSeconds))
-                                : l.paceRest(
-                                    run.settings.speed.toStringAsFixed(1),
-                                    l.seconds(run.settings.restSeconds)),
+                                ? '保持计时 · 组间休息 ${run.settings.restSeconds} 秒'
+                                : '${run.settings.speed.toStringAsFixed(1)}× 节奏 · 组间休息 ${run.settings.restSeconds} 秒',
                             style: const TextStyle(color: muted),
                           ),
                           if (sets.isNotEmpty) ...[
                             const SizedBox(height: 6),
-                            Text(l.actualPrefix(l.actual(sets, exercise))),
+                            Text('实际 ${_actual(sets, exercise)}'),
                           ],
                         ],
                       ),
@@ -344,12 +323,12 @@ class _DayExercisePage extends StatelessWidget {
                     child: TextButton.icon(
                       onPressed: () => openExercise(context, exercise, log),
                       icon: const Icon(Icons.arrow_outward_rounded, size: 18),
-                      label: Text(l.viewExercise),
+                      label: const Text('查看动作'),
                     ),
                   ),
                   const SizedBox(height: 10),
                   if (sets.isEmpty)
-                    SurfaceCard(child: Text(l.noRecordThatDay)),
+                    const SurfaceCard(child: Text('当天没有这个动作的记录。')),
                   for (final (index, set) in sets.indexed)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 9),
@@ -367,8 +346,16 @@ class _DayExercisePage extends StatelessWidget {
           ),
         ),
       );
-  }
 }
+
+String _goal(GuideSession session, Exercise exercise) {
+  final scope = exercise.perSide ? '每侧' : '每组';
+  return '目标$scope ${session.settings.target} ${exercise.measure.label}';
+}
+
+String _actual(List<TrainingSet> sets, Exercise exercise) => exercise.perSide
+    ? sets.map((set) => set.values.format(exercise.measure)).join('／')
+    : "${sets.map((set) => set.values.total).join('／')} ${exercise.measure.label}";
 
 class _SetRow extends StatelessWidget {
   const _SetRow({
@@ -385,9 +372,8 @@ class _SetRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l = L.of(context);
     final time = TimeOfDay.fromDateTime(set.recordedAt).format(context);
-    final label = l.setLabel(index);
+    final label = '第 $index 组';
     return SurfaceCard(
       padding: const EdgeInsets.fromLTRB(14, 7, 5, 7),
       child: Row(
@@ -398,17 +384,17 @@ class _SetRow extends StatelessWidget {
               children: [
                 Text('$label · $time', style: const TextStyle(color: muted)),
                 Text(
-                  set.values.format(measure, l),
+                  set.values.format(measure),
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ],
             ),
           ),
           IconButton(
-            tooltip: l.editSet(label),
+            tooltip: '编辑$label',
             onPressed: onEdit,
             icon: Icon(Icons.edit_outlined,
-                size: 20, color: pine, semanticLabel: l.editSet(label)),
+                size: 20, color: pine, semanticLabel: '编辑$label'),
           ),
         ],
       ),

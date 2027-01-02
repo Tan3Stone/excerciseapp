@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:typed_data' show Endian;
 
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liuya_training/catalog.dart';
@@ -298,13 +297,6 @@ void main() {
     final exercise = ExerciseCatalog.find('squat-07')!;
     var now = 0;
     await tester.pumpWidget(MaterialApp(
-      locale: const Locale('zh', 'CN'),
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      supportedLocales: const [
-        Locale('zh', 'CN'),
-        Locale('en'),
-        Locale('ja')
-      ],
       theme: trainingTheme,
       home: GuidedWorkoutPage(
         exercise: exercise,
@@ -332,18 +324,17 @@ void main() {
     final confirm = find.widgetWithText(FilledButton, '确认本组');
     tester.widget<FilledButton>(confirm).onPressed!();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.pump(const Duration(milliseconds: 300));
     final values = log.latest!.sets.single.values;
     expect(values.left, 6);
     expect(values.right, 8);
-    now += 70100;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('已暂停'), findsOneWidget);
-    expect(find.text('60 秒'), findsOneWidget);
-    await tester.tap(find.text('继续休息'));
     now += 1000;
     await tester.pump(const Duration(milliseconds: 100));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('组间休息'), findsOneWidget);
+    expect(find.text('已暂停'), findsNothing);
     expect(find.text('59 秒'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -367,13 +358,6 @@ void main() {
     addTearDown(() => log!.close());
     final exercise = ExerciseCatalog.find('push-05')!;
     await tester.pumpWidget(MaterialApp(
-      locale: const Locale('zh', 'CN'),
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      supportedLocales: const [
-        Locale('zh', 'CN'),
-        Locale('en'),
-        Locale('ja')
-      ],
       theme: trainingTheme,
       home: GuidedWorkoutPage(
           exercise: exercise, guide: guideFor(exercise)!, log: log!),
@@ -397,7 +381,7 @@ void main() {
     await tester.tap(preview);
     await tester.pump();
     expect(plays.last, 'warm_lower');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.pump(const Duration(seconds: 6));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
@@ -430,13 +414,6 @@ void main() {
     final exercise = ExerciseCatalog.find('push-05')!;
     var now = 0;
     await tester.pumpWidget(MaterialApp(
-      locale: const Locale('zh', 'CN'),
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      supportedLocales: const [
-        Locale('zh', 'CN'),
-        Locale('en'),
-        Locale('ja')
-      ],
       theme: trainingTheme,
       home: GuidedWorkoutPage(
         exercise: exercise,
@@ -455,18 +432,44 @@ void main() {
             (call) => call.method == 'play' && call.arguments == 'warm_lower'),
         isTrue);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    now += 100000;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(find.text('已暂停'), findsNothing);
+    expect(calls.any((call) => call.method == 'stop'), isFalse);
+    expect(
+      calls.lastWhere((call) => call.method == 'keepAlive').arguments,
+      {'active': true, 'keepCpuAwake': true, 'title': exercise.name},
+    );
+    now += 2000;
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+        calls.any(
+            (call) => call.method == 'play' && call.arguments == 'warm_steady'),
+        isTrue);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.text('已暂停'), findsNothing);
+    await tester.tap(find.text('暂停'));
     await tester.pump();
     expect(find.text('已暂停'), findsOneWidget);
     expect(calls.any((call) => call.method == 'stop'), isTrue);
+    expect(calls.lastWhere((call) => call.method == 'awake').arguments, isFalse);
+    expect(
+      calls.lastWhere((call) => call.method == 'keepAlive').arguments,
+      {'active': false, 'keepCpuAwake': false, 'title': exercise.name},
+    );
     await tester.tap(find.text('继续'));
     await tester.pump();
+    expect(calls.lastWhere((call) => call.method == 'awake').arguments, isTrue);
+    expect(
+      calls.lastWhere((call) => call.method == 'keepAlive').arguments,
+      {'active': true, 'keepCpuAwake': true, 'title': exercise.name},
+    );
     expect(
         calls.where(
             (call) => call.method == 'play' && call.arguments == 'warm_lower'),
         hasLength(1));
-    now += 4800;
+    now += 2800;
     await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.text('提前结束本组'));
     await tester.pump();

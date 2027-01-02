@@ -1,7 +1,9 @@
 package app.liuya.liuya_training
 
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.SoundPool
+import android.os.Build
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -11,21 +13,24 @@ import java.util.Locale
 class MainActivity : FlutterActivity() {
     private var voice: GuideVoicePlayer? = null
     private var guideChannel: MethodChannel? = null
-    private var settingsChannel: MethodChannel? = null
-    private var foreground = false
+    private var started = false
+    private var keepScreenOnRequested = false
+    private var keepAliveActive = false
+    private var keepAliveCpu = false
+    private var keepAliveTitle: String? = null
+    private var keepAlivePendingStart = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         voice = GuideVoicePlayer()
-        val messenger = flutterEngine.dartExecutor.binaryMessenger
-        guideChannel = MethodChannel(messenger, "liuya/guide").apply {
+        guideChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "liuya/guide").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "getCoach" -> result.success(prefs.getString("coach", null) ?: prefs.getString("guide_coach", null))
+                    "getCoach" -> result.success(getPreferences(MODE_PRIVATE).getString("guide_coach", null))
                     "setCoach" -> {
                         val coach = call.arguments as? String
                         if (coach != null) {
-                            prefs.edit().putString("coach", coach).putString("guide_coach", coach).apply()
+                            getPreferences(MODE_PRIVATE).edit().putString("guide_coach", coach).apply()
                         }
                         result.success(null)
                     }
@@ -36,7 +41,7 @@ class MainActivity : FlutterActivity() {
                     }
                     "play" -> {
                         val cue = call.arguments as? String
-                        if (foreground && cue != null) voice?.play(cue)
+                        if (cue != null) voice?.play(cue)
                         result.success(null)
                     }
                     "stop" -> {
@@ -44,57 +49,16 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "awake" -> {
-                        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                        if (foreground && call.arguments == true) {
-                            window.addFlags(flag)
-                        } else {
-                            window.clearFlags(flag)
-                        }
+                        keepScreenOnRequested = call.arguments == true
+                        applyKeepScreenOn()
                         result.success(null)
                     }
-                    else -> result.notImplemented()
-                }
-            }
-        }
-        settingsChannel = MethodChannel(messenger, "liuya/settings").apply {
-            setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "get" -> {
-                        val stored = HashMap<String, Any?>()
-                        for (key in listOf("language", "coach", "voiceEnabled", "keepScreenOn", "defaultGroups", "defaultRestSeconds", "defaultSpeed")) {
-                            if (prefs.contains(key)) {
-                                stored[key] = when (key) {
-                                    "voiceEnabled", "keepScreenOn" -> prefs.getBoolean(key, false)
-                                    "defaultGroups", "defaultRestSeconds" -> prefs.getInt(key, 0)
-                                    "defaultSpeed" -> prefs.getFloat(key, 1f).toDouble()
-                                    else -> prefs.getString(key, null)
-                                }
-                            }
-                        }
-                        if (!stored.containsKey("coach")) {
-                            prefs.getString("guide_coach", null)?.let { stored["coach"] = it }
-                        }
-                        result.success(stored)
-                    }
-                    "set" -> {
-                        @Suppress("UNCHECKED_CAST")
-                        val values = call.arguments as? Map<*, *>
-                        if (values != null) {
-                            val editor = prefs.edit()
-                            for ((rawKey, value) in values) {
-                                val key = rawKey.toString()
-                                when (value) {
-                                    is String -> editor.putString(key, value)
-                                    is Boolean -> editor.putBoolean(key, value)
-                                    is Int -> editor.putInt(key, value)
-                                    is Number -> editor.putFloat(key, value.toFloat())
-                                }
-                            }
-                            if (values.containsKey("coach")) {
-                                values["coach"]?.let { editor.putString("guide_coach", it.toString()) }
-                            }
-                            editor.apply()
-                        }
+                    "keepAlive" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val active = args?.get("active") == true
+                        val keepCpuAwake = args?.get("keepCpuAwake") == true
+                        val title = args?.get("title") as? String
+                        updateKeepAlive(active, keepCpuAwake, title)
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -103,26 +67,67 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private val prefs
-        get() = getPreferences(MODE_PRIVATE)
+    private fun applyKeepScreenOn() {
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (started && keepScreenOnRequested) {
+            window.addFlags(flag)
+        } else {
+            window.clearFlags(flag)
+        }
+    }
+
+    private fun updateKeepAlive(active: Boolean, keepCpuAwake: Boolean, title: String?) {
+        keepAliveActive = active
+        keepAliveCpu = keepCpuAwake
+        keepAliveTitle = title
+        val intent = Intent(this, WorkoutKeepAliveService::class.java)
+        if (active) {
+            intent.action = WorkoutKeepAliveService.ACTION_START
+            intent.putExtra(WorkoutKeepAliveService.EXTRA_KEEP_CPU_AWAKE, keepCpuAwake)
+            intent.putExtra(WorkoutKeepAliveService.EXTRA_TITLE, title)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(intent)
+                } else {
+                    startService(intent)
+                }
+                keepAlivePendingStart = false
+            } catch (_: IllegalStateException) {
+                keepAlivePendingStart = true
+            } catch (_: SecurityException) {
+                keepAlivePendingStart = true
+            }
+        } else {
+            keepAlivePendingStart = false
+            stopService(intent)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        started = true
+        applyKeepScreenOn()
+    }
 
     override fun onResume() {
         super.onResume()
-        foreground = true
+        if (keepAlivePendingStart && keepAliveActive) {
+            updateKeepAlive(true, keepAliveCpu, keepAliveTitle)
+        }
     }
 
-    override fun onPause() {
-        foreground = false
-        voice?.stop()
+    override fun onStop() {
+        started = false
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        super.onPause()
+        super.onStop()
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        keepScreenOnRequested = false
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        updateKeepAlive(false, false, null)
         guideChannel?.setMethodCallHandler(null)
         guideChannel = null
-        settingsChannel?.setMethodCallHandler(null)
-        settingsChannel = null
         voice?.release()
         voice = null
         super.cleanUpFlutterEngine(flutterEngine)
@@ -147,7 +152,7 @@ class MainActivity : FlutterActivity() {
             soundPool.setOnLoadCompleteListener { _, sample, status ->
                 if (status == 0) {
                     loaded.add(sample)
-                    if (pending == sample && foreground) {
+                    if (pending == sample) {
                         pending = null
                         start(sample)
                     }

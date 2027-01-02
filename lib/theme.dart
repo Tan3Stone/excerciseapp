@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'catalog.dart';
-import 'l10n.dart';
 
 const paper = Color(0xFFF6F5EF);
 const card = Color(0xFFFFFEFA);
@@ -197,4 +196,4 @@ class FamilyIcon extends StatelessWidget {
       );
 }
 
-String dayLabel(DateTime day) => const L(AppLanguage.zh).dayLabel(day);
+String dayLabel(DateTime day) => '${day.year}年${day.month}月${day.day}日';
