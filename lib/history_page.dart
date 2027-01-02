@@ -189,6 +189,51 @@ class _ByDateState extends State<_ByDate> with AutomaticKeepAliveClientMixin {
   }
 }
 
+typedef _DayExerciseGroup = ({
+  Exercise exercise,
+  List<HistoryEntry> entries,
+  List<TrainingSet> sets,
+});
+
+_DayExerciseGroup _buildGroup(Exercise exercise, List<HistoryEntry> raw) {
+  final entries = raw.toList()
+    ..sort((a, b) {
+      final aTime = a.session?.startedAt ?? a.sets.first.recordedAt;
+      final bTime = b.session?.startedAt ?? b.sets.first.recordedAt;
+      final byTime = aTime.compareTo(bTime);
+      if (byTime != 0) return byTime;
+      return (a.session?.id ?? 0).compareTo(b.session?.id ?? 0);
+    });
+  return (
+    exercise: exercise,
+    entries: entries,
+    sets: [for (final entry in entries) ...entry.sets],
+  );
+}
+
+List<_DayExerciseGroup> _mergeDayExercises(List<HistoryEntry> entries) {
+  final grouped = <String, List<HistoryEntry>>{};
+  for (final entry in entries) {
+    grouped.putIfAbsent(entry.exercise.id, () => []).add(entry);
+  }
+  return [
+    for (final raw in grouped.values) _buildGroup(raw.first.exercise, raw),
+  ];
+}
+
+({int amount, int left, int right}) _sumSets(List<TrainingSet> sets) {
+  var amount = 0;
+  var left = 0;
+  var right = 0;
+  for (final set in sets) {
+    final values = set.values;
+    left += values.left ?? 0;
+    right += values.right ?? 0;
+    amount += values.total ?? (values.left ?? 0) + (values.right ?? 0);
+  }
+  return (amount: amount, left: left, right: right);
+}
+
 class _HistoryDay extends StatelessWidget {
   const _HistoryDay({
     required this.day,
@@ -201,66 +246,105 @@ class _HistoryDay extends StatelessWidget {
   final bool showDate;
 
   @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (showDate)
-            Text(
-              '${dayLabel(day.date)} · ${day.groups} 组',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-          for (final item in day.exercises)
-            Padding(
-              padding: const EdgeInsets.only(top: 9),
-              child: SurfaceCard(
-                onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (context) => _DayExercisePage(
-                      exercise: item.exercise,
-                      date: day.date,
-                      log: log,
-                      session: item.session,
-                    ),
+  Widget build(BuildContext context) {
+    final groups = _mergeDayExercises(day.exercises);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (showDate)
+          Text(
+            '${dayLabel(day.date)} · ${day.groups} 组',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+        for (final group in groups)
+          Padding(
+            padding: const EdgeInsets.only(top: 9),
+            child: SurfaceCard(
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (context) => _DayExercisePage(
+                    exercise: group.exercise,
+                    date: day.date,
+                    log: log,
                   ),
                 ),
-                child: Row(
-                  children: [
-                    FamilyIcon(item.exercise.family),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.exercise.name,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          Text(
-                            item.session == null
-                                ? '${item.exercise.kind} · ${item.sets.length} 组'
-                                : '跟练 · ${item.sets.length} / ${item.session!.settings.groups} 组',
-                            style: const TextStyle(color: muted),
-                          ),
-                          if (item.session case final session?)
-                            Text(
-                              '${_goal(session, item.exercise)} · 实际 ${_actual(item.sets, item.exercise)}',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(color: muted),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right_rounded, color: muted),
-                  ],
-                ),
               ),
+              child: Row(
+                children: [
+                  FamilyIcon(group.exercise.family),
+                  const SizedBox(width: 12),
+                  Expanded(child: _groupSummary(context, group)),
+                  const Icon(Icons.chevron_right_rounded, color: muted),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _groupSummary(BuildContext context, _DayExerciseGroup group) {
+    final exercise = group.exercise;
+    if (group.entries.length == 1) {
+      final item = group.entries.single;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            exercise.name,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          Text(
+            item.session == null
+                ? '${exercise.kind} · ${item.sets.length} 组'
+                : '跟练 · ${item.sets.length} / ${item.session!.settings.groups} 组',
+            style: const TextStyle(color: muted),
+          ),
+          if (item.session case final session?)
+            Text(
+              '${_goal(session, exercise)} · 实际 ${_actual(item.sets, exercise)}',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: muted),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
         ],
       );
+    }
+
+    final guidedCount =
+        group.entries.where((entry) => entry.session != null).length;
+    final manualSets = group.entries
+        .where((entry) => entry.session == null)
+        .fold(0, (sum, entry) => sum + entry.sets.length);
+    final totals = _sumSets(group.sets);
+    final unit = exercise.measure.label;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          exercise.name,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        Text(
+          manualSets == 0
+              ? '跟练 $guidedCount 次 · 共 ${group.sets.length} 组'
+              : '共 ${group.sets.length} 组 · 跟练 $guidedCount 次 · 手动 $manualSets 组',
+          style: const TextStyle(color: muted),
+        ),
+        Text(
+          exercise.perSide
+              ? '合计 ${totals.amount} $unit · 左 ${totals.left} $unit · 右 ${totals.right} $unit'
+              : '合计 ${totals.amount} $unit · 实际 ${_actual(group.sets, exercise)}',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: muted),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+  }
 }
 
 class _DayExercisePage extends StatelessWidget {
@@ -268,23 +352,33 @@ class _DayExercisePage extends StatelessWidget {
     required this.exercise,
     required this.date,
     required this.log,
-    this.session,
   });
 
   final Exercise exercise;
   final DateTime date;
   final TrainingLog log;
-  final GuideSession? session;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(session == null ? '单组记录' : '跟练记录')),
-        body: ScreenWidth(
-          child: ListenableBuilder(
-            listenable: log,
-            builder: (context, _) {
-              final sets = log.setsForEntry(exercise, date, session?.id);
-              return ListView(
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: log,
+        builder: (context, _) {
+          final day = log.history.where((d) => d.date == date).firstOrNull;
+          final raw = [
+            if (day != null)
+              for (final entry in day.exercises)
+                if (entry.exercise.id == exercise.id) entry,
+          ];
+          final group = raw.isEmpty ? null : _buildGroup(exercise, raw);
+          final entries = group?.entries ?? const <HistoryEntry>[];
+          final allSets = group?.sets ?? const <TrainingSet>[];
+          final single = entries.length == 1 ? entries.single : null;
+          final title = single != null
+              ? (single.session == null ? '单组记录' : '跟练记录')
+              : '当日记录';
+          return Scaffold(
+            appBar: AppBar(title: Text(title)),
+            body: ScreenWidth(
+              child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
                 children: [
                   Text(dayLabel(date), style: const TextStyle(color: muted)),
@@ -293,30 +387,35 @@ class _DayExercisePage extends StatelessWidget {
                     exercise.name,
                     style: Theme.of(context).textTheme.headlineLarge,
                   ),
-                  if (session case final run?) ...[
-                    const SizedBox(height: 13),
-                    SurfaceCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${_goal(run, exercise)} · ${run.settings.groups} 组',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            exercise.measure == Measure.seconds
-                                ? '保持计时 · 组间休息 ${run.settings.restSeconds} 秒'
-                                : '${run.settings.speed.toStringAsFixed(1)}× 节奏 · 组间休息 ${run.settings.restSeconds} 秒',
-                            style: const TextStyle(color: muted),
-                          ),
-                          if (sets.isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Text('实际 ${_actual(sets, exercise)}'),
+                  if (single != null) ...[
+                    if (single.session case final run?) ...[
+                      const SizedBox(height: 13),
+                      SurfaceCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${_goal(run, exercise)} · ${run.settings.groups} 组',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              exercise.measure == Measure.seconds
+                                  ? '保持计时 · 组间休息 ${run.settings.restSeconds} 秒'
+                                  : '${run.settings.speed.toStringAsFixed(1)}× 节奏 · 组间休息 ${run.settings.restSeconds} 秒',
+                              style: const TextStyle(color: muted),
+                            ),
+                            if (single.sets.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Text('实际 ${_actual(single.sets, exercise)}'),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
+                    ],
+                  ] else if (entries.length > 1) ...[
+                    const SizedBox(height: 13),
+                    _mergedSummaryCard(context, entries, allSets),
                   ],
                   Align(
                     alignment: Alignment.centerLeft,
@@ -327,25 +426,147 @@ class _DayExercisePage extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  if (sets.isEmpty)
-                    const SurfaceCard(child: Text('当天没有这个动作的记录。')),
-                  for (final (index, set) in sets.indexed)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 9),
-                      child: _SetRow(
-                        index: set.groupNumber ?? index + 1,
-                        set: set,
-                        measure: exercise.measure,
-                        onEdit: () =>
-                            showRecordEditor(context, exercise, log, set: set),
-                      ),
-                    ),
+                  if (entries.isEmpty)
+                    const SurfaceCard(child: Text('当天没有这个动作的记录。'))
+                  else if (single != null)
+                    for (final (index, set) in single.sets.indexed)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 9),
+                        child: _SetRow(
+                          index: set.groupNumber ?? index + 1,
+                          set: set,
+                          measure: exercise.measure,
+                          onEdit: () => showRecordEditor(context, exercise, log,
+                              set: set),
+                        ),
+                      )
+                  else
+                    ..._buildEntrySections(context, entries),
                 ],
-              );
-            },
-          ),
-        ),
+              ),
+            ),
+          );
+        },
       );
+
+  Widget _mergedSummaryCard(
+    BuildContext context,
+    List<HistoryEntry> entries,
+    List<TrainingSet> allSets,
+  ) {
+    final guidedCount = entries.where((entry) => entry.session != null).length;
+    final manualSets = entries
+        .where((entry) => entry.session == null)
+        .fold(0, (sum, entry) => sum + entry.sets.length);
+    final totals = _sumSets(allSets);
+    final unit = exercise.measure.label;
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '共 ${allSets.length} 组 · 合计 ${totals.amount} $unit',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          if (exercise.perSide) ...[
+            const SizedBox(height: 4),
+            Text(
+              '左 ${totals.left} $unit · 右 ${totals.right} $unit',
+              style: const TextStyle(color: muted),
+            ),
+          ],
+          const SizedBox(height: 4),
+          Text(
+            manualSets == 0
+                ? '跟练 $guidedCount 次'
+                : '跟练 $guidedCount 次 · 手动 $manualSets 组',
+            style: const TextStyle(color: muted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildEntrySections(
+    BuildContext context,
+    List<HistoryEntry> entries,
+  ) {
+    final widgets = <Widget>[];
+    var guidedIndex = 0;
+    for (final entry in entries) {
+      if (widgets.isNotEmpty) {
+        widgets.add(const SizedBox(height: 8));
+      }
+      if (entry.session case final run?) {
+        guidedIndex++;
+        final time = TimeOfDay.fromDateTime(run.startedAt).format(context);
+        final pace = exercise.measure == Measure.seconds
+            ? '保持计时'
+            : '${run.settings.speed.toStringAsFixed(1)}× 节奏';
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '第 $guidedIndex 次跟练 · $time',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${_goal(run, exercise)} · ${entry.sets.length} / ${run.settings.groups} 组 · $pace · 休 ${run.settings.restSeconds} 秒',
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: muted),
+                ),
+              ],
+            ),
+          ),
+        );
+        for (final (index, set) in entry.sets.indexed) {
+          widgets.add(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 9),
+              child: _SetRow(
+                index: set.groupNumber ?? index + 1,
+                set: set,
+                measure: exercise.measure,
+                onEdit: () =>
+                    showRecordEditor(context, exercise, log, set: set),
+              ),
+            ),
+          );
+        }
+      } else {
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              '手动记录 · ${entry.sets.length} 组',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+        );
+        for (final (index, set) in entry.sets.indexed) {
+          widgets.add(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 9),
+              child: _SetRow(
+                index: index + 1,
+                set: set,
+                measure: exercise.measure,
+                onEdit: () =>
+                    showRecordEditor(context, exercise, log, set: set),
+              ),
+            ),
+          );
+        }
+      }
+    }
+    return widgets;
+  }
 }
 
 String _goal(GuideSession session, Exercise exercise) {
